@@ -8,7 +8,10 @@ import { color, motion } from '@/theme';
 export function FlashOverlay({ shot, bright }: { shot: number; bright: boolean }) {
   const o = useSharedValue(0);
   const brightRef = useRef(bright);
-  brightRef.current = bright;
+
+  useEffect(() => {
+    brightRef.current = bright;
+  });
 
   useEffect(() => {
     if (!shot) return;

@@ -59,15 +59,30 @@ export const layout = {
   toast: 44,
 } as const;
 
-/** width-driven sizes, recomputed on rotation / window changes */
+/**
+ * phones (and narrow windows) get one phone-sized column, centered; windows at least WIDE_MIN wide
+ * (laptops) get the desktop layouts, up to WIDE_MAX.
+ */
+export const APP_MAX_WIDTH = 480;
+export const WIDE_MIN = 900;
+export const WIDE_MAX = 1280;
+export const isWide = (winWidth: number) => winWidth >= WIDE_MIN;
+/** width of the app area for a given browser window width */
+export const appWidth = (winWidth: number) => Math.min(winWidth, isWide(winWidth) ? WIDE_MAX : APP_MAX_WIDTH);
+
+/** width-driven sizes, recomputed when the window resizes */
 export function useLayout() {
-  const { width, height } = useWindowDimensions();
+  const win = useWindowDimensions();
+  const width = appWidth(win.width);
+  const height = win.height;
+  const wide = isWide(win.width);
   return {
     width,
     height,
-    gutter: layout.gutter(width),
-    shutter: layout.shutter(width),
-    stripWidth: layout.stripWidth(width),
+    wide,
+    gutter: wide ? 32 : layout.gutter(width),
+    shutter: wide ? 88 : layout.shutter(width),
+    stripWidth: wide ? 180 : layout.stripWidth(width),
   };
 }
 

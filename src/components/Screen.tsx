@@ -4,7 +4,7 @@ import { type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, withTiming, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { color, motion, useLayout } from '@/theme';
+import { APP_MAX_WIDTH, color, motion, useLayout } from '@/theme';
 
 const { rise, ms } = motion.screenEnter;
 
@@ -23,9 +23,11 @@ type Props = {
   /** extra space under the status bar / above the gesture bar */
   top?: number;
   bottom?: number;
+  /** keep the content phone-sized and centered even on a wide window (forms, onboarding) */
+  narrow?: boolean;
 };
 
-export function Screen({ children, style, top = 12, bottom = 12 }: Props) {
+export function Screen({ children, style, top = 12, bottom = 12, narrow }: Props) {
   const insets = useSafeAreaInsets();
   const { gutter } = useLayout();
   return (
@@ -39,6 +41,7 @@ export function Screen({ children, style, top = 12, bottom = 12 }: Props) {
           paddingBottom: insets.bottom + bottom,
           paddingHorizontal: gutter,
         },
+        narrow && { width: '100%', maxWidth: APP_MAX_WIDTH, alignSelf: 'center' },
         style,
       ]}
     >

@@ -1,14 +1,15 @@
-// light haptics for the shutter, countdown ticks and saves. never throws (web, no vibrator, etc).
-import * as Haptics from 'expo-haptics';
-import { Platform } from 'react-native';
-
-const safe = (p: () => Promise<void>) => {
-  if (Platform.OS === 'web') return;
-  p().catch(() => {});
+// light buzzes for the shutter, countdown ticks and saves, where the browser supports it (android chrome).
+// never throws (desktop, iphone safari, etc).
+const buzz = (ms: number | number[]) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    // not available
+  }
 };
 
 export const haptic = {
-  tap: () => safe(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)),
-  tick: () => safe(() => Haptics.selectionAsync()),
-  saved: () => safe(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)),
+  tap: () => buzz(10),
+  tick: () => buzz(5),
+  saved: () => buzz([12, 40, 18]),
 };

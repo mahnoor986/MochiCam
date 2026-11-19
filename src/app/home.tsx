@@ -15,7 +15,7 @@ import { Squishable } from '@/components/Squishable';
 import { whenOf } from '@/lib/dates';
 import { thumbOf, type GalleryItem } from '@/lib/storage';
 import { useApp } from '@/state/AppState';
-import { color, radius, shadow, type } from '@/theme';
+import { color, radius, shadow, type, useLayout } from '@/theme';
 
 function Hero() {
   return (
@@ -80,9 +80,10 @@ function GalleryCard({ items, onPress }: { items: GalleryItem[]; onPress: () => 
 
 export default function Home() {
   const { name, mode, setMode, gallery } = useApp();
+  const { wide } = useLayout();
 
-  return (
-    <Screen style={styles.screen}>
+  const body = (
+    <>
       <View style={styles.top}>
         <View style={styles.greet}>
           <Text style={[type.title, styles.plum]} accessibilityRole="header">
@@ -98,7 +99,7 @@ export default function Home() {
         />
       </View>
 
-      <Hero />
+      {!wide && <Hero />}
 
       <Card style={styles.mode}>
         <View style={styles.modeRow}>
@@ -110,12 +111,24 @@ export default function Home() {
 
       <PillButton xl label="start booth ♡" onPress={() => router.push('/camera')} />
       <GalleryCard items={gallery} onPress={() => router.push('/gallery')} />
-    </Screen>
+    </>
   );
+
+  // laptops: the hero fills the left half, everything else stacks on the right
+  if (wide)
+    return (
+      <Screen style={styles.wideScreen}>
+        <Hero />
+        <View style={styles.wideCol}>{body}</View>
+      </Screen>
+    );
+  return <Screen style={styles.screen}>{body}</Screen>;
 }
 
 const styles = StyleSheet.create({
   screen: { gap: 14 },
+  wideScreen: { flexDirection: 'row', gap: 48, alignItems: 'stretch', paddingVertical: 12 },
+  wideCol: { flex: 1, maxWidth: 480, gap: 18, justifyContent: 'center' },
   top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 6 },
   greet: { flex: 1, minWidth: 0 },
   hero: {

@@ -68,7 +68,7 @@ export default function Name() {
 
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.flex}>
-      <Screen top={0} bottom={0}>
+      <Screen narrow top={0} bottom={0}>
         <ScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"

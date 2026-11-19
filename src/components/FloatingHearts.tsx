@@ -6,7 +6,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTimi
 
 import { Heart } from '@/components/Heart';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
-import { color, motion } from '@/theme';
+import { appWidth, color, motion } from '@/theme';
 
 type Point = { x: number; y: number };
 type Spawn = (from?: Point, count?: number) => void;
@@ -65,13 +65,15 @@ let burstId = 0;
 export function FloatingHeartsProvider({ children }: { children: ReactNode }) {
   const [bursts, setBursts] = useState<Burst[]>([]);
   const reduced = useReducedMotion();
-  const { width, height } = useWindowDimensions();
+  const { width: winWidth, height } = useWindowDimensions();
+  const width = appWidth(winWidth);
 
   const spawn = useCallback<Spawn>(
     (from, count = motion.hearts.count) => {
       if (reduced) return;
       const id = ++burstId;
-      const at = from ?? { x: width / 2, y: height * 0.7 };
+      // measureInWindow is relative to the browser window, the overlay to the centered app column
+      const at = from ? { x: from.x - (winWidth - width) / 2, y: from.y } : { x: width / 2, y: height * 0.7 };
       const parts = Array.from({ length: count }, (_, i) => ({
         key: `${id}-${i}`,
         size: 14 + Math.random() * 16,
@@ -83,7 +85,7 @@ export function FloatingHeartsProvider({ children }: { children: ReactNode }) {
       setBursts((b) => [...b, { id, at, parts }]);
       setTimeout(() => setBursts((b) => b.filter((x) => x.id !== id)), durationMs + 500);
     },
-    [reduced, width, height],
+    [reduced, width, height, winWidth],
   );
 
   return (

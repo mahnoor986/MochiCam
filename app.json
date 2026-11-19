@@ -3,24 +3,17 @@
     "name": "MochiCam",
     "slug": "mochicam",
     "version": "1.0.0",
-    "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "ios": {
-      "bundleIdentifier": "com.mochicam.app"
-    },
-    "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#FFE4EF",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "predictiveBackGestureEnabled": false,
-      "package": "com.mochicam.app"
-    },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "name": "MochiCam",
+      "shortName": "MochiCam",
+      "description": "A kawaii pastel photobooth in your browser: single shots, 4-cut strips, cute filters and frames.",
+      "themeColor": "#FFE4EF",
+      "backgroundColor": "#FFF6F0"
     },
     "scheme": "mochicam",
     "backgroundColor": "#FFF6F0",
@@ -41,21 +34,13 @@
           "cameraPermission": "MochiCam uses the camera to take your cute photos and strips.",
           "recordAudioAndroid": false
         }
-      ],
-      [
-        "expo-media-library",
-        {
-          "photosPermission": "MochiCam saves your photos and strips to a MochiCam album.",
-          "savePhotosPermission": "MochiCam saves your photos and strips to a MochiCam album.",
-          "granularPermissions": [
-            "photo"
-          ]
-        }
-      ],
-      "expo-sharing"
+      ]
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "platforms": [
+      "web"
+    ]
   }
 }

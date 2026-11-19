@@ -20,7 +20,6 @@ import { Switch } from '@/components/Switch';
 import { useToast } from '@/components/Toast';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { exportStripImage } from '@/lib/exportStrip';
-import { deleteFromAlbum, removeFile, saveToAlbum } from '@/lib/files';
 import { asFrame, FRAMES, type FrameId } from '@/lib/frames';
 import { shareImage } from '@/lib/share';
 import type { GalleryItem } from '@/lib/storage';
@@ -43,7 +42,7 @@ function StripEditor({ item }: { item: GalleryItem }) {
   const app = useApp();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const { gutter, stripWidth } = useLayout();
+  const { gutter, stripWidth, wide } = useLayout();
   const reduced = useReducedMotion();
 
   const [frame, setFrame] = useState<FrameId>(asFrame(item.frame));
@@ -59,14 +58,17 @@ function StripEditor({ item }: { item: GalleryItem }) {
   // ---- export bookkeeping (refs so async work always sees the latest values)
   const exportRef = useRef<ComponentRef<typeof View>>(null);
   const itemRef = useRef(item);
-  itemRef.current = item;
   const versionRef = useRef(version);
-  versionRef.current = version;
   const exported = useRef<string | null>(item.uri ? version : null);
   const job = useRef<Promise<void>>(Promise.resolve());
   const ready = loaded >= shots.length && shots.length > 0;
 
   const { updateItem, setMode } = app;
+
+  useEffect(() => {
+    itemRef.current = item;
+    versionRef.current = version;
+  });
 
   // the look is saved right away; only the image lags behind (debounced)
   useEffect(() => {
@@ -84,11 +86,8 @@ function StripEditor({ item }: { item: GalleryItem }) {
           exported.current = v; // web preview: nothing to save
           return;
         }
-        await deleteFromAlbum(cur.assetId);
-        const assetId = await saveToAlbum(uri);
-        if (cur.uri) removeFile(cur.uri);
-        updateItem(cur.id, { uri, assetId });
-        itemRef.current = { ...cur, uri, assetId };
+        updateItem(cur.id, { uri });
+        itemRef.current = { ...cur, uri };
         exported.current = v;
       } catch (e) {
         console.warn('[mochicam] strip export failed', e);
@@ -178,83 +177,87 @@ function StripEditor({ item }: { item: GalleryItem }) {
           <Badge label="auto-saved ✓" />
         </View>
 
-        <View style={styles.stage}>
-          <Sparkle x="12%" y="14%" size={18} fill={color.butterDeep} />
-          <Sparkle x="84%" y="22%" size={14} fill={color.pinkDeep} delay={0.5} />
-          <Sparkle x="80%" y="76%" size={20} fill={color.lavDeep} delay={1} />
-          <Sparkle x="14%" y="70%" size={12} fill={color.mintDeep} delay={0.8} />
-          <Animated.View style={stripStyle}>
-            <StripFrame look={look} width={stripWidth} />
-          </Animated.View>
-        </View>
-
-        <Card style={styles.ctl}>
-          <View style={styles.ctlRow}>
-            <Text style={[type.heading, styles.plum]}>frame</Text>
-            <Text style={[type.micro, styles.sub]}>swipe for more →</Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.frames}>
-            {FRAMES.map((f) => {
-              const on = f.id === frame;
-              return (
-                <Squishable
-                  key={f.id}
-                  onPress={() => pickFrame(f.id)}
-                  style={styles.fchip}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${f.name} frame`}
-                  accessibilityState={{ selected: on }}
-                >
-                  <View style={[styles.swatch, on && styles.swatchOn]}>
-                    <View style={styles.swatchClip}>
-                      <FrameBackground frame={f.id} />
-                    </View>
-                  </View>
-                  <Text style={[type.micro, styles.fchipLabel, on && styles.plum]} numberOfLines={2}>
-                    {f.name}
-                  </Text>
-                </Squishable>
-              );
-            })}
-          </ScrollView>
-
-          <View style={styles.toggles}>
-            <View style={styles.tog}>
-              <Text style={styles.togText}>date stamp</Text>
-              <Switch value={showDate} onChange={setShowDate} label="date stamp" />
-            </View>
-            <View style={styles.tog}>
-              <Text style={styles.togText}>caption</Text>
-              <Switch value={showCaption} onChange={setShowCaption} label="caption" />
-            </View>
+        <View style={wide ? styles.cols : undefined}>
+          <View style={[styles.stage, wide && styles.stageWide]}>
+            <Sparkle x="12%" y="14%" size={18} fill={color.butterDeep} />
+            <Sparkle x="84%" y="22%" size={14} fill={color.pinkDeep} delay={0.5} />
+            <Sparkle x="80%" y="76%" size={20} fill={color.lavDeep} delay={1} />
+            <Sparkle x="14%" y="70%" size={12} fill={color.mintDeep} delay={0.8} />
+            <Animated.View style={stripStyle}>
+              <StripFrame look={look} width={stripWidth} />
+            </Animated.View>
           </View>
 
-          {showCaption && (
-            <View style={styles.capWrap}>
-              <TextInput
-                value={caption}
-                onChangeText={setCaption}
-                maxLength={26}
-                placeholder="write a cute caption"
-                placeholderTextColor="#C9B2BE"
-                selectionColor={color.pinkDeep}
-                cursorColor={color.pinkDeep}
-                accessibilityLabel="caption"
-                style={styles.capInput}
+          <View style={wide ? styles.side : styles.sideStack}>
+            <Card style={styles.ctl}>
+              <View style={styles.ctlRow}>
+                <Text style={[type.heading, styles.plum]}>frame</Text>
+                <Text style={[type.micro, styles.sub]}>swipe for more →</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.frames}>
+                {FRAMES.map((f) => {
+                  const on = f.id === frame;
+                  return (
+                    <Squishable
+                      key={f.id}
+                      onPress={() => pickFrame(f.id)}
+                      style={styles.fchip}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${f.name} frame`}
+                      accessibilityState={{ selected: on }}
+                    >
+                      <View style={[styles.swatch, on && styles.swatchOn]}>
+                        <View style={styles.swatchClip}>
+                          <FrameBackground frame={f.id} />
+                        </View>
+                      </View>
+                      <Text style={[type.micro, styles.fchipLabel, on && styles.plum]} numberOfLines={2}>
+                        {f.name}
+                      </Text>
+                    </Squishable>
+                  );
+                })}
+              </ScrollView>
+
+              <View style={styles.toggles}>
+                <View style={styles.tog}>
+                  <Text style={styles.togText}>date stamp</Text>
+                  <Switch value={showDate} onChange={setShowDate} label="date stamp" />
+                </View>
+                <View style={styles.tog}>
+                  <Text style={styles.togText}>caption</Text>
+                  <Switch value={showCaption} onChange={setShowCaption} label="caption" />
+                </View>
+              </View>
+
+              {showCaption && (
+                <View style={styles.capWrap}>
+                  <TextInput
+                    value={caption}
+                    onChangeText={setCaption}
+                    maxLength={26}
+                    placeholder="write a cute caption"
+                    placeholderTextColor="#C9B2BE"
+                    selectionColor={color.pinkDeep}
+                    cursorColor={color.pinkDeep}
+                    accessibilityLabel="caption"
+                    style={styles.capInput}
+                  />
+                </View>
+              )}
+            </Card>
+
+            <View style={styles.cta}>
+              <PillButton
+                variant="secondary"
+                label="share"
+                icon={<Icon name="share" size={20} />}
+                onPress={share}
+                style={styles.flex}
               />
+              <PillButton label="again! ✨" onPress={again} style={styles.flex} />
             </View>
-          )}
-        </Card>
-
-        <View style={styles.cta}>
-          <PillButton
-            variant="secondary"
-            label="share"
-            icon={<Icon name="share" size={20} />}
-            onPress={share}
-            style={styles.flex}
-          />
-          <PillButton label="again! ✨" onPress={again} style={styles.flex} />
+          </View>
         </View>
       </Animated.ScrollView>
 
@@ -290,6 +293,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundImage: `linear-gradient(170deg, ${color.lavSoft}, #FFEFF6)`,
   },
+  cols: { flexDirection: 'row', gap: 32, alignItems: 'stretch' },
+  stageWide: { flex: 1, justifyContent: 'center', paddingVertical: 40 },
+  side: { width: 420, gap: 14, justifyContent: 'center' },
+  sideStack: { gap: 14 },
   ctl: { paddingTop: 14, paddingBottom: 16, gap: 10 },
   ctlRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 16 },
   frames: { gap: 4, paddingHorizontal: 12, paddingVertical: 4 },

@@ -1,8 +1,8 @@
-// first launch: ask for the camera and photos with the real android dialogs
+// first visit: ask for the camera with the browser's own permission prompt
 import { useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 
 import { useHearts } from '@/components/FloatingHearts';
@@ -12,7 +12,6 @@ import { PillButton } from '@/components/PillButton';
 import { Screen } from '@/components/Screen';
 import { Sparkle } from '@/components/Sparkle';
 import { Squishable } from '@/components/Squishable';
-import { usePhotoPermissions } from '@/lib/permissions';
 import { color, radius, shadow, springEase, type } from '@/theme';
 
 type Perm = { granted: boolean; status: string; canAskAgain: boolean } | null;
@@ -25,19 +24,17 @@ function PermCard(props: {
   icon: IconName;
   title: string;
   text: string;
+  deniedText: string;
   perm: Perm;
   request: () => Promise<{ granted: boolean }>;
 }) {
   const hearts = useHearts();
   const state = stateOf(props.perm);
   const ask = () => {
-    // android stops showing the dialog after "don't allow" twice; settings is the only way back
-    if (state === 'denied' && props.perm && !props.perm.canAskAgain) Linking.openSettings();
-    else
-      props
-        .request()
-        .then((r) => r.granted && hearts(undefined, 8))
-        .catch(() => {});
+    props
+      .request()
+      .then((r) => r.granted && hearts(undefined, 8))
+      .catch(() => {});
   };
 
   return (
@@ -48,7 +45,7 @@ function PermCard(props: {
       <View style={styles.permText}>
         <Text style={[type.heading, styles.plum]}>{props.title}</Text>
         <Text style={[type.caption, styles.plum]}>
-          {state === 'denied' ? 'no worries! tap to try again' : props.text}
+          {state === 'denied' ? props.deniedText : props.text}
         </Text>
       </View>
       {state === 'granted' ? (
@@ -72,24 +69,19 @@ function PermCard(props: {
 
 export default function Permissions() {
   const [cam, requestCam, getCam] = useCameraPermissions();
-  const [lib, requestLib, getLib] = usePhotoPermissions();
 
-  // coming back from android settings: re-read both
+  // coming back to the tab after changing the site's camera setting: re-read it
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') {
-        getCam();
-        getLib();
-      }
+      if (s === 'active') getCam();
     });
     return () => sub.remove();
-  }, [getCam, getLib]);
+  }, [getCam]);
 
-  // the laptop web preview can't grant photo access (no media library in a browser), so let it through
-  const ready = Platform.OS === 'web' || (!!cam?.granted && !!lib?.granted);
+  const ready = !!cam?.granted;
 
   return (
-    <Screen top={0} bottom={0}>
+    <Screen narrow top={0} bottom={0}>
       {/* scrolls only on short phones; otherwise the button sits at the bottom */}
       <ScrollView
         contentContainerStyle={styles.screen}
@@ -105,7 +97,7 @@ export default function Permissions() {
           <Text style={[type.title, styles.plum, styles.center]} accessibilityRole="header">
             hi! i&apos;m mochi ♡
           </Text>
-          <Text style={[type.body, styles.sub, styles.center]}>i just need two tiny things before we play</Text>
+          <Text style={[type.body, styles.sub, styles.center]}>i just need one tiny thing before we play</Text>
         </View>
 
         <View style={styles.list}>
@@ -114,22 +106,15 @@ export default function Permissions() {
             icon="camera"
             title="camera"
             text="so we can snap your cutest moments"
+            deniedText="blocked! tap the lock icon by the web address, allow camera, then tap retry"
             perm={cam}
             request={requestCam}
-          />
-          <PermCard
-            tint={color.lavender}
-            icon="photos"
-            title="photos"
-            text="so your strips save to your gallery"
-            perm={lib}
-            request={requestLib}
           />
         </View>
 
         <View style={styles.grow} />
         <PillButton label="next ♡" disabled={!ready} onPress={() => router.replace('/name')} />
-        <Text style={[type.caption, styles.sub, styles.center]}>you can change this anytime in settings</Text>
+        <Text style={[type.caption, styles.sub, styles.center]}>your photos stay in this browser, nothing gets uploaded</Text>
       </ScrollView>
     </Screen>
   );

@@ -3,7 +3,7 @@ import { CameraView, useCameraPermissions, type CameraType } from 'expo-camera';
 import { router, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Image, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,7 +22,7 @@ import { Squishable } from '@/components/Squishable';
 import { useToast } from '@/components/Toast';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { bakePhoto } from '@/lib/bake';
-import { newId, removeFile, saveToAlbum } from '@/lib/files';
+import { newId } from '@/lib/files';
 import { FILTERS, filterById, tintStyle } from '@/lib/filters';
 import { haptic } from '@/lib/haptics';
 import { thumbOf } from '@/lib/storage';
@@ -32,6 +32,7 @@ import { color, motion, radius, shadow, springEase, type, useLayout } from '@/th
 const TIMERS = [3, 5, 10, 0];
 const CHIP_GAP = 6;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const nowMs = () => Date.now();
 
 /** 4-cut progress dot: fills white and grows a little once its shot is taken */
 function Dot({ on }: { on: boolean }) {
@@ -55,13 +56,16 @@ function NoCamera({ canAsk, ask }: { canAsk: boolean; ask: () => void }) {
         <Mochi size={120} mood="wink" bob />
         <Text style={[type.title, styles.center, { color: color.plum }]}>mochi needs the camera ♡</Text>
         <Text style={[type.body, styles.center, { color: color.plumSoft }]}>
-          {canAsk ? 'tap below so we can snap your cutest moments' : 'turn on the camera for mochicam in settings'}
+          {canAsk
+            ? 'tap below so we can snap your cutest moments'
+            : 'the camera is blocked. tap the lock icon next to the web address, allow camera, then reload'}
         </Text>
       </View>
-      <PillButton
-        label={canAsk ? 'allow camera' : 'open settings'}
-        onPress={canAsk ? ask : () => Linking.openSettings()}
-      />
+      {canAsk ? (
+        <PillButton label="allow camera" onPress={ask} style={styles.noCamBtn} />
+      ) : (
+        <PillButton label="reload" onPress={() => location.reload()} style={styles.noCamBtn} />
+      )}
     </View>
   );
 }
@@ -71,7 +75,7 @@ export default function Camera() {
   const toast = useToast();
   const hearts = useHearts();
   const insets = useSafeAreaInsets();
-  const { gutter } = useLayout();
+  const { gutter, wide } = useLayout();
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
   const shutterRef = useRef<ComponentRef<typeof View>>(null);
@@ -142,9 +146,7 @@ export default function Camera() {
   }
 
   async function bake(picUri: string, id: string) {
-    const uri = await bakePhoto(picUri, filter.id, id);
-    if (uri !== picUri) removeFile(picUri);
-    return uri;
+    return bakePhoto(picUri, filter.id, id);
   }
 
   async function captureSingle(t: number) {
@@ -153,18 +155,16 @@ export default function Camera() {
     // from here on the photo exists, so finish saving it even if the screen is left
     const id = newId();
     const uri = await bake(pic.uri, id);
-    const assetId = await saveToAlbum(uri);
     app.addItem({
       id,
       type: 'photo',
       uri,
-      assetId,
       filter: filter.id,
       frame: null,
       caption: '',
       showDate: false,
       showCaption: false,
-      createdAt: Date.now(),
+      createdAt: nowMs(),
     });
     haptic.saved();
     if (!alive(t)) return;
@@ -179,33 +179,28 @@ export default function Camera() {
     const id = newId();
     const shots: string[] = [];
     setDone(0);
-    try {
-      for (let i = 0; i < 4; i++) {
-        const pic = await snap(t);
-        if (!pic) return; // cancelled: the finally below tidies up
-        shots.push(await bake(pic.uri, `${id}-${i + 1}`));
-        setDone(i + 1);
-        if (i < 3) {
-          toast(`${i + 1}/4 · next pose! ✨`, 1100);
-          await wait(900);
-        }
+    for (let i = 0; i < 4; i++) {
+      const pic = await snap(t);
+      if (!pic) return; // cancelled
+      shots.push(await bake(pic.uri, `${id}-${i + 1}`));
+      setDone(i + 1);
+      if (i < 3) {
+        toast(`${i + 1}/4 · next pose! ✨`, 1100);
+        await wait(900);
       }
-    } finally {
-      if (shots.length < 4) shots.forEach(removeFile);
     }
 
-    // the strip image itself is exported (and saved to the album) by the strip screen
+    // the strip image itself is exported by the strip screen
     app.addItem({
       id,
       type: 'strip',
       uri: '',
-      assetId: null,
       filter: filter.id,
       frame: 'hearts',
       caption: `${app.name || 'bestie'}'s bestie day ♡`,
       showDate: true,
       showCaption: true,
-      createdAt: Date.now(),
+      createdAt: nowMs(),
       shots,
     });
     haptic.saved();
@@ -274,70 +269,84 @@ export default function Camera() {
     );
   }
 
+  const chips = FILTERS.map((f) => (
+    <FilterChip key={f.id} filter={f} selected={f.id === filterId} onPress={() => setFilterId(f.id)} />
+  ));
+
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, wide && styles.screenWide]}>
       <StatusBar style="light" />
-      {perm?.granted && (
-        <CameraView
-          ref={cam}
-          style={StyleSheet.absoluteFill}
-          facing={facing}
-          mirror={facing === 'front'}
-          flash={flash ? (facing === 'front' ? 'screen' : 'on') : 'off'}
-          active={focused}
-          animateShutter={false}
-          onCameraReady={() => setReady(true)}
-          onMountError={() => toast('the camera is shy… try again ♡')}
-        />
-      )}
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, tintStyle(filter.previewTint ?? filter.tint)]} />
-      <FlipCover flips={flips} />
-
-      <View pointerEvents="none" style={styles.guides}>
-        <View style={[styles.corner, styles.tl]} />
-        <View style={[styles.corner, styles.tr]} />
-        <View style={[styles.corner, styles.bl]} />
-        <View style={[styles.corner, styles.br]} />
-      </View>
-
-      <View style={[styles.top, { top: insets.top + 10, left: gutter, right: gutter }]}>
-        <IconButton variant="glass" icon="close" label="close camera" strokeWidth={2.6} onPress={() => router.back()} />
-        <View style={styles.topRight}>
-          <IconButton variant="glass" icon="flip" label="flip camera" onPress={flip} />
-          <IconButton
-            variant="glass"
-            icon="timer"
-            label={`timer ${timer ? `${timer} seconds` : 'off'}`}
-            tag={timer ? `${timer}s` : 'off'}
-            onPress={cycleTimer}
+      {/* phones: the preview fills the screen and the controls sheet floats over it; laptops: preview card + side panel */}
+      <View style={wide ? styles.stage : StyleSheet.absoluteFill}>
+        {perm?.granted && (
+          <CameraView
+            ref={cam}
+            style={StyleSheet.absoluteFill}
+            facing={facing}
+            mirror={facing === 'front'}
+            flash={flash ? (facing === 'front' ? 'screen' : 'on') : 'off'}
+            active={focused}
+            animateShutter={false}
+            onCameraReady={() => setReady(true)}
+            onMountError={() => toast('the camera is shy… try again ♡')}
           />
-          <IconButton
-            variant="glass"
-            icon={flash ? 'flash' : 'flashOff'}
-            label={flash ? 'flash on' : 'flash off'}
-            onPress={toggleFlash}
-          />
-        </View>
-      </View>
-
-      <View style={[styles.modePill, { top: insets.top + 66 }]} pointerEvents="none">
-        <Text style={styles.modePillText}>{four ? '4-cut' : 'single'}</Text>
-        {four && (
-          <>
-            <View style={styles.dots}>
-              {[0, 1, 2, 3].map((i) => (
-                <Dot key={i} on={i < done} />
-              ))}
-            </View>
-            <Text style={styles.modePillText}>{done}/4</Text>
-          </>
         )}
-      </View>
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, tintStyle(filter.previewTint ?? filter.tint)]} />
+        <FlipCover flips={flips} />
 
-      <Countdown value={cd} style={[StyleSheet.absoluteFill, { bottom: sheetH }]} />
+        <View pointerEvents="none" style={[styles.guides, wide && styles.guidesWide]}>
+          <View style={[styles.corner, styles.tl]} />
+          <View style={[styles.corner, styles.tr]} />
+          <View style={[styles.corner, styles.bl]} />
+          <View style={[styles.corner, styles.br]} />
+        </View>
+
+        <View style={[styles.top, { top: insets.top + 10, left: gutter, right: gutter }]}>
+          <IconButton
+            variant="glass"
+            icon="close"
+            label="close camera"
+            strokeWidth={2.6}
+            onPress={() => router.back()}
+          />
+          <View style={styles.topRight}>
+            <IconButton variant="glass" icon="flip" label="flip camera" onPress={flip} />
+            <IconButton
+              variant="glass"
+              icon="timer"
+              label={`timer ${timer ? `${timer} seconds` : 'off'}`}
+              tag={timer ? `${timer}s` : 'off'}
+              onPress={cycleTimer}
+            />
+            <IconButton
+              variant="glass"
+              icon={flash ? 'flash' : 'flashOff'}
+              label={flash ? 'flash on' : 'flash off'}
+              onPress={toggleFlash}
+            />
+          </View>
+        </View>
+
+        <View style={[styles.modePill, { top: insets.top + 66 }]} pointerEvents="none">
+          <Text style={styles.modePillText}>{four ? '4-cut' : 'single'}</Text>
+          {four && (
+            <>
+              <View style={styles.dots}>
+                {[0, 1, 2, 3].map((i) => (
+                  <Dot key={i} on={i < done} />
+                ))}
+              </View>
+              <Text style={styles.modePillText}>{done}/4</Text>
+            </>
+          )}
+        </View>
+
+        <Countdown value={cd} style={[StyleSheet.absoluteFill, { bottom: wide ? 0 : sheetH }]} />
+        <FlashOverlay shot={shot} bright={flash} />
+      </View>
 
       <View
-        style={[styles.sheet, { paddingBottom: insets.bottom + 14 }]}
+        style={[wide ? styles.panel : styles.sheet, { paddingBottom: insets.bottom + 14 }]}
         onLayout={(e) => setSheetH(e.nativeEvent.layout.height)}
       >
         <View style={styles.fName}>
@@ -347,17 +356,19 @@ export default function Camera() {
           </Animated.Text>
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          snapToInterval={CHIP_WIDTH + CHIP_GAP}
-          decelerationRate="fast"
-          contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]}
-        >
-          {FILTERS.map((f) => (
-            <FilterChip key={f.id} filter={f} selected={f.id === filterId} onPress={() => setFilterId(f.id)} />
-          ))}
-        </ScrollView>
+        {wide ? (
+          <View style={styles.chipGrid}>{chips}</View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            snapToInterval={CHIP_WIDTH + CHIP_GAP}
+            decelerationRate="fast"
+            contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]}
+          >
+            {chips}
+          </ScrollView>
+        )}
 
         <View style={[styles.shutterRow, { paddingHorizontal: gutter }]}>
           <View style={styles.side}>
@@ -390,8 +401,6 @@ export default function Camera() {
           </View>
         </View>
       </View>
-
-      <FlashOverlay shot={shot} bright={flash} />
     </View>
   );
 }
@@ -399,9 +408,31 @@ export default function Camera() {
 const GUIDE = 28;
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#3A2A35' },
+  screenWide: { flexDirection: 'row', gap: 28, padding: 24, backgroundColor: color.cream },
+  stage: {
+    flex: 1,
+    alignSelf: 'center',
+    aspectRatio: 4 / 3, // webcams are landscape
+    borderRadius: radius.sheet,
+    overflow: 'hidden',
+    backgroundColor: '#3A2A35',
+  },
+  guidesWide: { left: '22%', right: '22%', top: '14%', bottom: '14%' },
+  panel: {
+    width: 380,
+    alignSelf: 'center',
+    paddingTop: 20,
+    paddingBottom: 20,
+    gap: 12,
+    borderRadius: radius.sheet,
+    backgroundColor: color.white,
+    boxShadow: shadow.soft,
+  },
+  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, paddingHorizontal: 16 },
   fill: { width: '100%', height: '100%' },
   center: { textAlign: 'center' },
   noCam: { flex: 1, backgroundColor: color.cream, paddingHorizontal: 20, gap: 16 },
+  noCamBtn: { width: '100%', maxWidth: 420, alignSelf: 'center' },
   noCamBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   guides: { position: 'absolute', left: '12%', right: '12%', top: '21%', bottom: '38%' },
   corner: { position: 'absolute', width: GUIDE, height: GUIDE, borderColor: 'rgba(255,255,255,0.85)' },

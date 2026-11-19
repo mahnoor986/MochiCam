@@ -1,15 +1,13 @@
-// everything mochicam keeps between launches lives in AsyncStorage under these keys
-import AsyncStorage from '@react-native-async-storage/async-storage';
+// everything mochicam keeps between visits lives in the browser's IndexedDB (photos are data: uris,
+// which would overflow localStorage's ~5MB quickly).
 
 export type BoothMode = 'single' | 'four';
 
 export type GalleryItem = {
   id: string;
   type: 'photo' | 'strip';
-  /** file in documentDirectory/mochicam/ */
+  /** jpeg data: uri ('' for a strip that hasn't been exported yet) */
   uri: string;
-  /** id of the copy in the device "MochiCam" album, if saving there worked */
-  assetId: string | null;
   filter: string;
   frame: string | null;
   caption: string;
@@ -37,8 +35,49 @@ const KEY = {
   gallery: 'mochicam:gallery',
 } as const;
 
+const DB = 'mochicam';
+const STORE = 'kv';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+/** runs the requests in one transaction and resolves with their results */
+async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>[]): Promise<T[]> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, mode);
+    const reqs = fn(tx.objectStore(STORE));
+    tx.oncomplete = () => {
+      db.close();
+      resolve(reqs.map((r) => r.result));
+    };
+    tx.onerror = tx.onabort = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+const getMany = async (keys: string[]) => {
+  const vals = await run<unknown>('readonly', (s) => keys.map((k) => s.get(k)));
+  return Object.fromEntries(keys.map((k, i) => [k, vals[i] as string | undefined]));
+};
+
+const setMany = (rows: [string, string][]) => run('readwrite', (s) => rows.map(([k, v]) => s.put(v, k))).then(() => {});
+
 export async function loadAll(): Promise<Stored> {
-  const rows = Object.fromEntries(await AsyncStorage.multiGet(Object.values(KEY)));
+  let rows: Record<string, string | undefined> = {};
+  try {
+    rows = await getMany(Object.values(KEY));
+  } catch {
+    // storage blocked (some private modes): run with an empty gallery rather than not at all
+  }
   let gallery: GalleryItem[] = [];
   try {
     gallery = JSON.parse(rows[KEY.gallery] ?? '[]');
@@ -54,11 +93,11 @@ export async function loadAll(): Promise<Stored> {
 }
 
 export const saveName = (name: string) =>
-  AsyncStorage.multiSet([
+  setMany([
     [KEY.name, name],
     [KEY.firstLaunch, 'false'],
   ]);
 
-export const saveMode = (mode: BoothMode) => AsyncStorage.setItem(KEY.mode, mode);
+export const saveMode = (mode: BoothMode) => setMany([[KEY.mode, mode]]);
 
-export const saveGallery = (items: GalleryItem[]) => AsyncStorage.setItem(KEY.gallery, JSON.stringify(items));
+export const saveGallery = (items: GalleryItem[]) => setMany([[KEY.gallery, JSON.stringify(items)]]);

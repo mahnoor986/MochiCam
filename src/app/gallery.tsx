@@ -25,7 +25,6 @@ import { StripFrame, type StripLook } from '@/components/StripFrame';
 import { useToast } from '@/components/Toast';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { whenOf } from '@/lib/dates';
-import { deleteFromAlbum, removeFile } from '@/lib/files';
 import { filterById } from '@/lib/filters';
 import { asFrame, frameName } from '@/lib/frames';
 import { shareImage } from '@/lib/share';
@@ -94,11 +93,11 @@ function Cell({ item, size, onPress }: { item: GalleryItem; size: number; onPres
 function Viewer(props: { item: GalleryItem; onClose: () => void; onShare: () => void; onDelete: () => void }) {
   const { item } = props;
   const insets = useSafeAreaInsets();
-  const { gutter, width, height } = useLayout();
+  const { gutter, width, height, wide } = useLayout();
   const reduced = useReducedMotion();
   const strip = item.type === 'strip';
   // 78% of the width, but never so tall that the buttons get pushed off a short phone
-  const photoW = Math.min(width * 0.78 - gutter, (height - insets.top - insets.bottom - 220) * 0.75);
+  const photoW = Math.min(width * 0.78 - gutter, (height - insets.top - insets.bottom - 220) * 0.75, 420);
   const pop = useSharedValue(reduced ? 1 : 0);
   useEffect(() => {
     pop.value = withTiming(1, { duration: 600, easing: springEase });
@@ -136,7 +135,7 @@ function Viewer(props: { item: GalleryItem; onClose: () => void; onShare: () => 
       <View style={styles.vBody}>
         <Animated.View style={popStyle}>
           {strip ? (
-            <StripFrame look={lookOf(item)} width={Math.min(156, Math.max(124, width * 0.36))} />
+            <StripFrame look={lookOf(item)} width={wide ? 190 : Math.min(156, Math.max(124, width * 0.36))} />
           ) : (
             <View style={[styles.vPhoto, { width: photoW }]}>
               <Image source={{ uri: item.uri }} style={styles.fill} resizeMode="cover" />
@@ -168,12 +167,14 @@ export default function Gallery() {
   const { gallery, removeItem } = useApp();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const { gutter, width } = useLayout();
+  const { gutter, width, wide } = useLayout();
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
 
   const open = gallery.find((g) => g.id === openId) ?? null;
-  const cell = (width - gutter * 2 - GAP * 2) / 3;
+  // 3 across on a phone, as many ~170px cells as fit on a laptop
+  const cols = wide ? Math.max(4, Math.floor((width - gutter * 2 + GAP) / (170 + GAP))) : 3;
+  const cell = (width - gutter * 2 - GAP * (cols - 1)) / cols;
 
   // android back closes the sheet, then the viewer, then the screen
   useFocusEffect(
@@ -202,16 +203,13 @@ export default function Gallery() {
     if (!ok) toast(open.type === 'strip' && !open.uri ? 'open it once to save it first ♡' : "can't share right now ♡");
   };
 
-  const reallyDelete = async () => {
+  const reallyDelete = () => {
     if (!open) return;
     const it = open;
     setConfirm(false);
     setOpenId(null);
     removeItem(it.id);
-    if (it.uri) removeFile(it.uri);
-    it.shots?.forEach(removeFile);
     toast('poof! deleted');
-    await deleteFromAlbum(it.assetId);
   };
 
   return (
@@ -339,7 +337,7 @@ const styles = StyleSheet.create({
   vTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   vBody: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   vPhoto: { aspectRatio: 3 / 4, borderRadius: radius.card, overflow: 'hidden', boxShadow: shadow.lift },
-  two: { flexDirection: 'row', gap: 12 },
+  two: { flexDirection: 'row', gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   sheetMochi: { alignSelf: 'center' },
   sheetBody: { marginTop: -8 },
 });
