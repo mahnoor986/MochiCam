@@ -32,20 +32,24 @@ test.describe('first visit', () => {
     await page.getByText("that's me! ✨").click();
     await expect(page.getByText('hi, bestie! ✨')).toBeVisible();
 
+    await page.getByLabel('settings').click(); // the pencil opens settings
     await page.getByLabel('change your name').click();
     await page.locator('input').first().fill('Sara');
     await page.getByText("that's me! ✨").click();
+    // saving goes back to settings, where the new name shows; home greets with it too
+    await expect(page.getByText('sara', { exact: true })).toBeVisible();
+    await page.getByLabel('back', { exact: true }).click();
     await expect(page.getByText('hi, sara! ✨')).toBeVisible();
   });
 });
 
 test.describe('camera', () => {
-  test('shows the preview, 8 filters and cycles the timer', async ({ page }) => {
+  test('shows the preview, 16 filters and cycles the timer', async ({ page }) => {
     await onboard(page);
     await page.getByText('start booth ♡').click();
     await expect(page.getByLabel('take photo')).toBeVisible();
     await expect(page.locator('video')).toBeVisible();
-    for (const f of ['original', 'peachy', 'strawberry milk', 'mint soda', 'lavender dream', 'cotton candy', 'soft b&w', 'sunset glow']) {
+    for (const f of ['original', 'peachy', 'strawberry milk', 'mint soda', 'lavender dream', 'cotton candy', 'soft b&w', 'sunset glow', 'baby blue', 'butter cream', 'matcha latte', 'cherry blossom', 'dreamy glow', 'vintage film', 'poppy pop', 'berry night']) {
       await expect(page.getByLabel(`${f} filter`)).toBeVisible();
     }
     const seen: string[] = [];
@@ -62,7 +66,7 @@ test.describe('camera', () => {
     await page.getByLabel('take photo').click();
     await expect(page.locator('[aria-live="assertive"]', { hasText: '3' })).toBeVisible();
     await expect(page.locator('[aria-live="assertive"]', { hasText: 'say cheese' })).toBeVisible({ timeout: 8000 });
-    await expect(page.getByText('saved to your gallery!')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('keep this one? ♡')).toBeVisible({ timeout: 10_000 });
   });
 
   test('leaving the camera during a countdown cancels the shot', async ({ page }) => {
@@ -83,7 +87,6 @@ test.describe('camera', () => {
     await page.getByLabel('original filter').click();
     await takeSingle(page);
     await page.getByLabel('strawberry milk filter').click();
-    await expect(page.getByText('one more? ✨')).toBeVisible({ timeout: 5000 });
     await takeSingle(page);
 
     const items = await storedGallery(page);
@@ -110,14 +113,25 @@ test.describe('camera', () => {
     expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(12);
   });
 
-  test('booth mode switches between single and 4-cut', async ({ page }) => {
+  test('booth mode cycles single → 4-cut → grid → wide → gif → single', async ({ page }) => {
     await onboard(page);
     await openCamera(page);
-    await page.getByLabel('switch booth mode').click();
+    const next = () => page.getByLabel('switch booth mode').click();
+    await next();
     await expect(page.getByText('4-cut mode ✨')).toBeVisible();
     await expect(page.getByText('0/4')).toBeVisible();
-    await page.getByLabel('switch booth mode').click();
+    await next();
+    await expect(page.getByText('grid mode ✨')).toBeVisible();
+    await expect(page.getByText('0/4')).toBeVisible();
+    await next();
+    await expect(page.getByText('wide mode ✨')).toBeVisible();
+    await next();
+    await expect(page.getByText('gif mode ✨')).toBeVisible();
+    await expect(page.getByText('0/6')).toBeVisible();
+    await next();
+    await expect(page.getByText('single mode ✨')).toBeVisible();
     await expect(page.getByText('0/4')).toHaveCount(0);
+    await expect(page.getByText('0/6')).toHaveCount(0);
   });
 });
 

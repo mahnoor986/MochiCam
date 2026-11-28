@@ -1,7 +1,9 @@
 // everything mochicam keeps between visits lives in the browser's IndexedDB (photos are data: uris,
 // which would overflow localStorage's ~5MB quickly).
 
-export type BoothMode = 'single' | 'four';
+/** single photo · 4-cut strip · 2×2 grid collage · wide 4-across strip · burst gif */
+export type BoothMode = 'single' | 'four' | 'grid' | 'wide' | 'burst';
+export const BOOTH_MODES: BoothMode[] = ['single', 'four', 'grid', 'wide', 'burst'];
 
 export type GalleryItem = {
   id: string;
@@ -9,11 +11,15 @@ export type GalleryItem = {
   /** jpeg data: uri ('' for a strip that hasn't been exported yet) */
   uri: string;
   filter: string;
+  /** animal face filter that was on when it was taken (lib/faces), if any */
+  face?: string;
   frame: string | null;
   caption: string;
   showDate: boolean;
   showCaption: boolean;
   createdAt: number;
+  /** hearted in the gallery */
+  favorite?: boolean;
   /** strips only: the 4 baked shots, kept so the strip can be re-exported with another frame */
   shots?: string[];
 };
@@ -25,6 +31,10 @@ export type Stored = {
   name: string;
   firstLaunch: boolean;
   mode: BoothMode;
+  /** seconds the booth counts down by default (0 = off) */
+  timer: number;
+  /** shutter click, countdown beeps, save chime */
+  sound: boolean;
   gallery: GalleryItem[];
 };
 
@@ -32,6 +42,8 @@ const KEY = {
   name: 'mochicam:name',
   firstLaunch: 'mochicam:firstLaunch',
   mode: 'mochicam:mode',
+  timer: 'mochicam:timer',
+  sound: 'mochicam:sound',
   gallery: 'mochicam:gallery',
 } as const;
 
@@ -87,7 +99,9 @@ export async function loadAll(): Promise<Stored> {
   return {
     name: rows[KEY.name] ?? '',
     firstLaunch: rows[KEY.firstLaunch] !== 'false',
-    mode: rows[KEY.mode] === 'four' ? 'four' : 'single',
+    mode: BOOTH_MODES.find((m) => m === rows[KEY.mode]) ?? 'single',
+    timer: [0, 3, 5, 10].includes(Number(rows[KEY.timer])) && rows[KEY.timer] !== undefined ? Number(rows[KEY.timer]) : 3,
+    sound: rows[KEY.sound] !== 'false',
     gallery,
   };
 }
@@ -99,5 +113,9 @@ export const saveName = (name: string) =>
   ]);
 
 export const saveMode = (mode: BoothMode) => setMany([[KEY.mode, mode]]);
+
+export const saveTimer = (timer: number) => setMany([[KEY.timer, String(timer)]]);
+
+export const saveSound = (sound: boolean) => setMany([[KEY.sound, String(sound)]]);
 
 export const saveGallery = (items: GalleryItem[]) => setMany([[KEY.gallery, JSON.stringify(items)]]);

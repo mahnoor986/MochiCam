@@ -27,17 +27,26 @@ export async function openCamera(page: Page) {
   await timerOff(page);
 }
 
-/** takes a single photo and waits for it to be saved */
+/** takes a single photo, answers "keep this one?" with save, and waits for it to be saved */
 export async function takeSingle(page: Page) {
   await page.getByLabel('take photo').click();
-  await expect(page.getByText('saved to your gallery!')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('keep this one? ♡')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'save', exact: true }).click();
+  await expect(page.getByText('saved to your gallery!')).toBeVisible();
 }
 
-/** switches to 4-cut, takes the four shots and lands on the strip screen */
-export async function takeStrip(page: Page) {
+/** from single mode: switches to 4-cut, takes the four shots and waits at the "keep these?" card */
+export async function shootStrip(page: Page) {
   await page.getByLabel('switch booth mode').click();
   await expect(page.getByText('0/4')).toBeVisible();
   await page.getByLabel('take photo').click();
+  await expect(page.getByText('keep these? ♡')).toBeVisible({ timeout: 30_000 });
+}
+
+/** switches to 4-cut, takes the four shots, keeps them as a strip and lands on the strip screen */
+export async function takeStrip(page: Page) {
+  await shootStrip(page);
+  await page.getByRole('button', { name: 'keep as a strip' }).click();
   await expect(page.getByText('your strip!')).toBeVisible({ timeout: 30_000 });
 }
 

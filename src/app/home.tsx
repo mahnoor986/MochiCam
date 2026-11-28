@@ -7,7 +7,7 @@ import { Cloud } from '@/components/Cloud';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { Mochi } from '@/components/Mochi';
-import { ModeToggle } from '@/components/ModeToggle';
+import { MODE_HINT, ModeToggle } from '@/components/ModeToggle';
 import { PillButton } from '@/components/PillButton';
 import { Screen } from '@/components/Screen';
 import { Sparkle } from '@/components/Sparkle';
@@ -91,12 +91,7 @@ export default function Home() {
           </Text>
           <Text style={[type.body, styles.sub]}>ready for a cute day?</Text>
         </View>
-        <IconButton
-          icon="pencil"
-          iconSize={20}
-          label="change your name"
-          onPress={() => router.push({ pathname: '/name', params: { edit: '1' } })}
-        />
+        <IconButton icon="pencil" iconSize={20} label="settings" onPress={() => router.push('/settings')} />
       </View>
 
       {!wide && <Hero />}
@@ -104,7 +99,7 @@ export default function Home() {
       <Card style={styles.mode}>
         <View style={styles.modeRow}>
           <Text style={[type.heading, styles.plum]}>booth mode</Text>
-          <Text style={[type.caption, styles.sub]}>{mode === 'four' ? '4 shots, 1 cute strip' : 'one cute shot'}</Text>
+          <Text style={[type.caption, styles.sub]}>{MODE_HINT[mode]}</Text>
         </View>
         <ModeToggle value={mode} onChange={setMode} />
       </Card>
@@ -130,8 +125,7 @@ const styles = StyleSheet.create({
   wideScreen: { flexDirection: 'row', gap: 48, alignItems: 'stretch', paddingVertical: 12 },
   wideCol: { flex: 1, maxWidth: 480, gap: 18, justifyContent: 'center' },
   top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 6 },
-  greet: { flex: 1, minWidth: 0 },
-  hero: {
+  greet: { flex: 1, minWidth: 0 },  hero: {
     flex: 1,
     minHeight: 190,
     borderRadius: radius.sheet,

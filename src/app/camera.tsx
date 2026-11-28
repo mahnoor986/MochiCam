@@ -9,6 +9,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/BottomSheet';
 import { Countdown } from '@/components/Countdown';
+import { Editor } from '@/components/Editor';
+import { FaceChip } from '@/components/FaceChip';
+import { FaceOverlay, type FaceStatus } from '@/components/FaceOverlay';
 import { CHIP_WIDTH, FilterChip } from '@/components/FilterChip';
 import { FlashOverlay } from '@/components/FlashOverlay';
 import { FLIP_IN_MS, FlipCover } from '@/components/FlipCover';
@@ -17,20 +20,33 @@ import { Heart } from '@/components/Heart';
 import { Icon } from '@/components/Icon';
 import { IconButton } from '@/components/IconButton';
 import { Mochi } from '@/components/Mochi';
+import { MODE_LABEL } from '@/components/ModeToggle';
 import { PillButton } from '@/components/PillButton';
 import { ShutterButton } from '@/components/ShutterButton';
 import { Squishable } from '@/components/Squishable';
 import { useToast } from '@/components/Toast';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { bakePhoto } from '@/lib/bake';
+import { composeCollage } from '@/lib/collage';
+import { liveLandmarker, photoLandmarker } from '@/lib/faceTracker';
+import { FACES } from '@/lib/faces';
 import { newId } from '@/lib/files';
 import { FILTERS, filterById, tintStyle } from '@/lib/filters';
+import { encodeGif } from '@/lib/gif';
 import { haptic } from '@/lib/haptics';
-import { thumbOf } from '@/lib/storage';
+import { sound } from '@/lib/sound';
+import { BOOTH_MODES, thumbOf } from '@/lib/storage';
 import { useApp } from '@/state/AppState';
 import { color, motion, radius, shadow, springEase, type, useLayout } from '@/theme';
 
 const TIMERS = [3, 5, 10, 0];
+const BURST_FRAMES = 6;
+const MODE_ICON = { single: 'single', four: 'strip', grid: 'photos', wide: 'strip', burst: 'camera' } as const;
+
+/** what's waiting on the "keep this one?" card */
+type Review =
+  | { kind: 'photo'; id: string; uri: string; filterId: string; faceId: string; gif?: boolean }
+  | { kind: 'strip'; id: string; shots: string[]; filterId: string; faceId: string };
 const CHIP_GAP = 6;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const nowMs = () => Date.now();
@@ -88,9 +104,13 @@ export default function Camera() {
   const [focused, setFocused] = useState(true);
   const [ready, setReady] = useState(false);
   const [facing, setFacing] = useState<CameraType>('front');
-  const [timer, setTimer] = useState(3);
+  const [timer, setTimer] = useState(app.timer);
   const [flash, setFlash] = useState(false);
   const [filterId, setFilterId] = useState('strawberry');
+  /** animal face filter ('none' = off) */
+  const [faceId, setFaceId] = useState('none');
+  const stageRef = useRef<ComponentRef<typeof View>>(null);
+  const [faceStatus, setFaceStatus] = useState<FaceStatus>('off');
   const [busy, setBusy] = useState(false);
   const [cd, setCd] = useState<string | null>(null);
   const [shot, setShot] = useState(0);
@@ -100,7 +120,8 @@ export default function Camera() {
   const reduced = useReducedMotion();
   const [sheetH, setSheetH] = useState(260);
   /** the photo just taken, waiting for "save" or "toss" */
-  const [review, setReview] = useState<{ id: string; uri: string; filterId: string } | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [editing, setEditing] = useState(false);
 
   // every capture run gets a token; leaving the screen bumps it, which cancels any countdown in flight
   const run = useRef(0);
@@ -116,12 +137,33 @@ export default function Camera() {
         setCd(null);
         setDone(0);
         setReview(null);
+        setEditing(false);
       };
-    }, []),
+    }, [setReview, setEditing]),
   );
 
   const filter = filterById(filterId);
-  const four = app.mode === 'four';
+
+  /** pick an animal face filter; the first time, the model loads in the background */
+  const pickFace = (id: string) => {
+    setFaceId(id);
+    if (id === 'none') return;
+    toast('warming up face magic… ✨', 1800);
+    // live tracking first; the copy used for saved photos loads right after (one at a time keeps phones happy)
+    liveLandmarker()
+      .then(() => {
+        toast('say cheese! face magic is on ♡', 1400);
+        photoLandmarker().catch(() => {}); // if this fails, bakePhoto just skips the sticker
+      })
+      .catch((e) => {
+        console.warn('[mochicam] face filters unavailable', e);
+        setFaceId('none');
+        toast("face filters can't run on this device ♡", 2600);
+      });
+  };
+  /** four-shot modes: strip, grid and wide all take 4 pictures */
+  const multi = app.mode === 'four' || app.mode === 'grid' || app.mode === 'wide';
+  const dotCount = multi ? 4 : app.mode === 'burst' ? BURST_FRAMES : 0;
   const latest = app.gallery[0];
 
   async function countdown(sec: number, t: number) {
@@ -129,6 +171,7 @@ export default function Camera() {
       if (!alive(t)) return false;
       setCd(String(k));
       haptic.tick();
+      sound.tick(k === 1);
       await wait(motion.countdown.stepMs);
     }
     if (!alive(t)) return false;
@@ -144,13 +187,14 @@ export default function Camera() {
   async function snap(t: number) {
     if (!(await countdown(timer, t))) return null;
     setShot((n) => n + 1);
+    sound.shutter();
     await wait(flash ? 260 : 160);
     if (!alive(t)) return null;
     return (await cam.current?.takePictureAsync({ quality: 0.92 })) ?? null;
   }
 
   async function bake(picUri: string, id: string) {
-    return bakePhoto(picUri, filter.id, id);
+    return bakePhoto(picUri, filter.id, id, faceId);
   }
 
   async function captureSingle(t: number) {
@@ -160,26 +204,68 @@ export default function Camera() {
     const uri = await bake(pic.uri, id);
     if (!alive(t)) return; // left the screen mid-capture: the photo is dropped, nothing was saved
     // nothing is saved yet: the review card asks first
-    setReview({ id, uri, filterId: filter.id });
+    setReview({ kind: 'photo', id, uri, filterId: filter.id, faceId });
   }
 
-  function saveReview() {
-    if (!review) return;
-    app.addItem({
-      id: review.id,
-      type: 'photo',
-      uri: review.uri,
-      filter: review.filterId,
-      frame: null,
-      caption: '',
-      showDate: false,
-      showCaption: false,
-      createdAt: nowMs(),
-    });
+  const photoItem = (id: string, uri: string, filterId: string, face: string, createdAt: number) => ({
+    id,
+    type: 'photo' as const,
+    uri,
+    filter: filterId,
+    face: face === 'none' ? undefined : face,
+    frame: null,
+    caption: '',
+    showDate: false,
+    showCaption: false,
+    createdAt,
+  });
+
+  /** single photo, collage or gif */
+  function savePhoto() {
+    if (review?.kind !== 'photo') return;
+    app.addItem(photoItem(review.id, review.uri, review.filterId, review.faceId, nowMs()));
     setReview(null);
+    sound.saved();
     haptic.saved();
-    toast('saved to your gallery!');
+    toast(review.gif ? 'gif saved to your gallery!' : 'saved to your gallery!');
     heartsFromShutter();
+  }
+
+  /** 4-cut: keep it as a strip, as four separate photos, or both */
+  function keepStrip(option: 'strip' | 'photos' | 'both') {
+    if (review?.kind !== 'strip') return;
+    const { id, shots, filterId, faceId: face } = review;
+    const now = nowMs();
+    if (option !== 'strip') {
+      // newest first in the gallery, so add the last shot first and shot 1 ends up on top
+      for (let i = shots.length - 1; i >= 0; i--) app.addItem(photoItem(`${id}-${i + 1}`, shots[i], filterId, face, now - i));
+    }
+    if (option !== 'photos') {
+      // the strip image itself is exported by the strip screen
+      app.addItem({
+        id,
+        type: 'strip',
+        uri: '',
+        filter: filterId,
+        face: face === 'none' ? undefined : face,
+        frame: 'hearts',
+        caption: `${app.name || 'bestie'}'s bestie day ♡`,
+        showDate: true,
+        showCaption: true,
+        createdAt: now + 1,
+        shots,
+      });
+    }
+    setReview(null);
+    sound.saved();
+    haptic.saved();
+    heartsFromShutter(16);
+    if (option === 'photos') {
+      toast('saved 4 photos!');
+    } else {
+      toast(option === 'both' ? 'saved both! ✨' : 'strip time! ✨');
+      router.replace({ pathname: '/strip/[id]', params: { id } });
+    }
   }
 
   function discardReview() {
@@ -187,13 +273,14 @@ export default function Camera() {
     toast('tossed! try again ✨', 1400);
   }
 
-  async function captureStrip(t: number) {
+  /** four shots, one every countdown; null when the run was cancelled */
+  async function takeFour(t: number) {
     const id = newId();
     const shots: string[] = [];
     setDone(0);
     for (let i = 0; i < 4; i++) {
       const pic = await snap(t);
-      if (!pic) return; // cancelled
+      if (!pic) return null; // cancelled
       shots.push(await bake(pic.uri, `${id}-${i + 1}`));
       setDone(i + 1);
       if (i < 3) {
@@ -201,26 +288,39 @@ export default function Camera() {
         await wait(900);
       }
     }
+    return { id, shots };
+  }
 
-    // the strip image itself is exported by the strip screen
-    app.addItem({
-      id,
-      type: 'strip',
-      uri: '',
-      filter: filter.id,
-      frame: 'hearts',
-      caption: `${app.name || 'bestie'}'s bestie day ♡`,
-      showDate: true,
-      showCaption: true,
-      createdAt: nowMs(),
-      shots,
-    });
-    haptic.saved();
-    if (!alive(t)) return;
-    toast('strip time! ✨');
-    heartsFromShutter(16);
-    await wait(1100);
-    if (alive(t)) router.replace({ pathname: '/strip/[id]', params: { id } });
+  async function captureSet(t: number) {
+    const set = await takeFour(t);
+    if (!set || !alive(t)) return;
+    if (app.mode === 'four') {
+      setReview({ kind: 'strip', id: set.id, shots: set.shots, filterId: filter.id, faceId });
+      return;
+    }
+    toast('making your collage… ✨', 1500);
+    const uri = await composeCollage(set.shots, app.mode === 'wide' ? 'wide' : 'grid', nowMs());
+    if (alive(t)) setReview({ kind: 'photo', id: set.id, uri, filterId: filter.id, faceId });
+  }
+
+  /** burst: a quick run of frames after one countdown, turned into a looping gif */
+  async function captureBurst(t: number) {
+    if (!(await countdown(timer, t))) return;
+    const id = newId();
+    const frames: string[] = [];
+    setDone(0);
+    setShot((n) => n + 1);
+    sound.shutter();
+    for (let i = 0; i < BURST_FRAMES; i++) {
+      const pic = await cam.current?.takePictureAsync({ quality: 0.7 });
+      if (!alive(t) || !pic) return;
+      frames.push(await bake(pic.uri, `${id}-${i + 1}`));
+      setDone(i + 1);
+      await wait(90);
+    }
+    toast('making your gif… ✨', 2500);
+    const uri = await encodeGif(frames);
+    if (alive(t)) setReview({ kind: 'photo', id, uri, filterId: filter.id, faceId, gif: true });
   }
 
   async function capture() {
@@ -229,7 +329,7 @@ export default function Camera() {
     const t = ++run.current;
     setBusy(true);
     try {
-      await (four ? captureStrip(t) : captureSingle(t));
+      await (app.mode === 'single' ? captureSingle(t) : app.mode === 'burst' ? captureBurst(t) : captureSet(t));
     } catch (e) {
       console.warn('[mochicam] capture failed', e);
       if (alive(t)) toast('oops! try again ♡');
@@ -268,8 +368,9 @@ export default function Camera() {
   };
   const toggleMode = () => {
     if (busy) return;
-    app.setMode(four ? 'single' : 'four');
-    toast(four ? 'single mode' : '4-cut mode ✨', 1200);
+    const next = BOOTH_MODES[(BOOTH_MODES.indexOf(app.mode) + 1) % BOOTH_MODES.length];
+    app.setMode(next);
+    toast(`${MODE_LABEL[next]} mode ✨`, 1200);
   };
 
   if (perm && !perm.granted) {
@@ -281,6 +382,10 @@ export default function Camera() {
     );
   }
 
+  const faceChips = FACES.map((f) => (
+    <FaceChip key={f.id} face={f} selected={f.id === faceId} onPress={() => pickFace(f.id)} />
+  ));
+
   const chips = FILTERS.map((f) => (
     <FilterChip key={f.id} filter={f} selected={f.id === filterId} onPress={() => setFilterId(f.id)} />
   ));
@@ -289,7 +394,7 @@ export default function Camera() {
     <View style={[styles.screen, wide && styles.screenWide]}>
       <StatusBar style="light" />
       {/* phones: the preview fills the screen and the controls sheet floats over it; laptops: preview card + side panel */}
-      <View style={wide ? styles.stage : StyleSheet.absoluteFill}>
+      <View ref={stageRef} style={wide ? styles.stage : StyleSheet.absoluteFill}>
         {perm?.granted && (
           <CameraView
             ref={cam}
@@ -304,6 +409,7 @@ export default function Camera() {
           />
         )}
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, tintStyle(filter.previewTint ?? filter.tint)]} />
+        <FaceOverlay faceId={faceId} stageRef={stageRef} active={focused && ready} onStatus={setFaceStatus} />
         <FlipCover flips={flips} />
 
         <View pointerEvents="none" style={[styles.guides, wide && styles.guidesWide]}>
@@ -340,18 +446,32 @@ export default function Camera() {
         </View>
 
         <View style={[styles.modePill, { top: insets.top + 66 }]} pointerEvents="none">
-          <Text style={styles.modePillText}>{four ? '4-cut' : 'single'}</Text>
-          {four && (
+          <Text style={styles.modePillText}>{MODE_LABEL[app.mode]}</Text>
+          {dotCount > 0 && (
             <>
               <View style={styles.dots}>
-                {[0, 1, 2, 3].map((i) => (
+                {Array.from({ length: dotCount }, (_, i) => (
                   <Dot key={i} on={i < done} />
                 ))}
               </View>
-              <Text style={styles.modePillText}>{done}/4</Text>
+              <Text style={styles.modePillText}>
+                {done}/{dotCount}
+              </Text>
             </>
           )}
         </View>
+
+        {faceId !== 'none' && faceStatus !== 'off' && faceStatus !== 'found' && (
+          <View style={[styles.modePill, styles.facePill, { top: insets.top + 106 }]} pointerEvents="none">
+            <Text style={styles.modePillText} numberOfLines={1}>
+              {faceStatus === 'loading'
+                ? 'loading face magic… first time takes a bit'
+                : faceStatus === 'error'
+                  ? "face magic couldn't load, try reloading"
+                  : 'looking for your face…'}
+            </Text>
+          </View>
+        )}
 
         <Countdown value={cd} style={[StyleSheet.absoluteFill, { bottom: wide ? 0 : sheetH }]} />
         <FlashOverlay shot={shot} bright={flash} />
@@ -367,6 +487,18 @@ export default function Camera() {
             {filter.name}
           </Animated.Text>
         </View>
+
+        {wide ? (
+          <View style={styles.chipGrid}>{faceChips}</View>
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]}
+          >
+            {faceChips}
+          </ScrollView>
+        )}
 
         {wide ? (
           <View style={styles.chipGrid}>{chips}</View>
@@ -407,24 +539,76 @@ export default function Camera() {
               accessibilityLabel="switch booth mode"
               style={styles.modeMini}
             >
-              <Icon name={four ? 'strip' : 'single'} size={20} />
-              <Text style={styles.modeMiniText}>{four ? '4-cut' : 'single'}</Text>
+              <Icon name={MODE_ICON[app.mode]} size={20} />
+              <Text style={styles.modeMiniText}>{MODE_LABEL[app.mode]}</Text>
             </Squishable>
           </View>
         </View>
       </View>
 
-      {review && (
-        <BottomSheet onClose={discardReview} label="save this photo?">
-          <Text style={[type.heading, styles.reviewTitle]}>keep this one? ♡</Text>
+      {/* tapping outside does nothing: a shot is only kept or tossed on purpose */}
+      {review?.kind === 'photo' && (
+        <BottomSheet onClose={() => {}} label="save this photo?">
+          <Text style={[type.heading, styles.reviewTitle]}>{review.gif ? 'keep this loop? ♡' : 'keep this one? ♡'}</Text>
           <View style={styles.reviewPhoto}>
-            <Image source={{ uri: review.uri }} style={styles.fill} resizeMode="cover" />
+            <Image source={{ uri: review.uri }} style={styles.fill} resizeMode="contain" />
           </View>
+          {!review.gif && (
+            <PillButton variant="secondary" label="decorate ✨" onPress={() => setEditing(true)} style={styles.reviewBtn} />
+          )}
           <View style={styles.reviewBtns}>
-            <PillButton variant="ghost" label="toss it" icon={<Icon name="trash" size={20} />} onPress={discardReview} style={styles.fill1} />
-            <PillButton label="save" icon={<Icon name="check" size={20} color={color.white} />} onPress={saveReview} style={styles.fill1} />
+            <PillButton
+              variant="ghost"
+              label="toss it"
+              icon={<Icon name="trash" size={20} />}
+              onPress={discardReview}
+              style={styles.fill1}
+            />
+            <PillButton
+              label="save"
+              icon={<Icon name="check" size={20} color={color.white} />}
+              onPress={savePhoto}
+              style={styles.fill1}
+            />
           </View>
         </BottomSheet>
+      )}
+
+      {review?.kind === 'strip' && (
+        <BottomSheet onClose={() => {}} label="keep this strip?">
+          <Text style={[type.heading, styles.reviewTitle]}>keep these? ♡</Text>
+          <View style={styles.reviewShots}>
+            {review.shots.map((s, i) => (
+              <Image key={i} source={{ uri: s }} style={styles.reviewShot} resizeMode="cover" />
+            ))}
+          </View>
+          <PillButton label="keep as a strip" onPress={() => keepStrip('strip')} style={styles.reviewBtn} />
+          <PillButton
+            variant="secondary"
+            label="keep as 4 photos"
+            onPress={() => keepStrip('photos')}
+            style={styles.reviewBtn}
+          />
+          <PillButton variant="secondary" label="keep both ✨" onPress={() => keepStrip('both')} style={styles.reviewBtn} />
+          <PillButton
+            variant="ghost"
+            label="toss it"
+            icon={<Icon name="trash" size={20} />}
+            onPress={discardReview}
+            style={styles.reviewBtn}
+          />
+        </BottomSheet>
+      )}
+
+      {editing && review?.kind === 'photo' && (
+        <Editor
+          uri={review.uri}
+          onCancel={() => setEditing(false)}
+          onDone={(uri) => {
+            setReview({ ...review, uri });
+            setEditing(false);
+          }}
+        />
       )}
     </View>
   );
@@ -459,13 +643,15 @@ const styles = StyleSheet.create({
   reviewTitle: { textAlign: 'center', color: color.plum },
   reviewPhoto: {
     alignSelf: 'center',
-    width: '56%',
-    maxWidth: 240,
-    aspectRatio: 3 / 4,
+    width: '100%',
+    height: 230,
     borderRadius: radius.card,
     overflow: 'hidden',
-    boxShadow: shadow.lift,
+    backgroundColor: color.pinkSoft,
   },
+  reviewShots: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
+  reviewShot: { flex: 1, maxWidth: 84, aspectRatio: 3 / 4, borderRadius: radius.sm },
+  reviewBtn: { height: 52 },
   reviewBtns: { flexDirection: 'row', gap: 12, width: '100%' },
   fill1: { flex: 1 },
   noCam: { flex: 1, backgroundColor: color.cream, paddingHorizontal: 20, gap: 16 },
@@ -492,6 +678,7 @@ const styles = StyleSheet.create({
     backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.36), rgba(255,255,255,0.14))',
     boxShadow: 'inset 0px 0px 0px 1px rgba(255,255,255,0.4), 0px 2px 10px rgba(58,42,53,0.18)',
   },
+  facePill: { maxWidth: '92%' },
   modePillText: { ...type.heading, fontSize: 14, lineHeight: 18, color: color.white, includeFontPadding: false },
   dots: { flexDirection: 'row', gap: 5 },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.white },

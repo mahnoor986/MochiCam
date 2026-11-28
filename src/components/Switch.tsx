@@ -20,6 +20,7 @@ export function Switch({ value, onChange, label }: Props) {
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
+      aria-checked={value}
       style={[styles.track, value && styles.on]}
     >
       <Animated.View style={[styles.knob, knob]} />

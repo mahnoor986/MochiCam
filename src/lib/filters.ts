@@ -1,4 +1,4 @@
-// the 8 booth filters. `tint` is laid over the live preview and baked into the saved photo;
+// the 16 booth filters. `tint` is laid over the live preview and baked into the saved photo;
 // `matrix` is a 4×5 color matrix (skia layout, translations 0..1) applied to the photo first.
 import type { ViewStyle } from 'react-native';
 
@@ -38,6 +38,18 @@ function softGray(c: number, k: number): number[] {
   return [...row, ...row, ...row, 0, 0, 0, 1, 0];
 }
 
+/** css sepia(s) */
+function sepia(s: number): number[] {
+  const k = 1 - s;
+  // prettier-ignore
+  return [
+    0.393 + 0.607 * k, 0.769 - 0.769 * k, 0.189 - 0.189 * k, 0, 0,
+    0.349 - 0.349 * k, 0.686 + 0.314 * k, 0.168 - 0.168 * k, 0, 0,
+    0.272 - 0.272 * k, 0.534 - 0.534 * k, 0.131 + 0.869 * k, 0, 0,
+    0,                 0,                 0,                 1, 0,
+  ];
+}
+
 export const FILTERS: Filter[] = [
   { id: 'original', name: 'original', tint: null },
   { id: 'peachy', name: 'peachy', tint: 'rgba(255,186,150,0.32)', matrix: saturate(1.06) },
@@ -61,6 +73,40 @@ export const FILTERS: Filter[] = [
     name: 'sunset glow',
     tint: { angle: 180, colors: ['rgba(255,212,130,0.36)', 'rgba(255,140,170,0.36)'] },
     matrix: saturate(1.12),
+  },
+  { id: 'babyblue', name: 'baby blue', tint: 'rgba(150,205,255,0.34)', matrix: brightness(1.03) },
+  { id: 'butter', name: 'butter cream', tint: 'rgba(255,236,150,0.34)', matrix: brightness(1.05) },
+  { id: 'matcha', name: 'matcha latte', tint: 'rgba(190,225,150,0.34)', matrix: saturate(0.92) },
+  {
+    id: 'blossom',
+    name: 'cherry blossom',
+    tint: { angle: 180, colors: ['rgba(255,196,220,0.42)', 'rgba(255,255,255,0.14)'] },
+    matrix: brightness(1.08),
+  },
+  {
+    id: 'dreamy',
+    name: 'dreamy glow',
+    tint: 'rgba(255,240,250,0.3)',
+    matrix: saturate(0.9),
+  },
+  {
+    id: 'vintage',
+    name: 'vintage film',
+    tint: 'rgba(210,160,110,0.22)',
+    matrix: sepia(0.65),
+    previewTint: 'rgba(196,150,104,0.3)',
+  },
+  {
+    id: 'poppy',
+    name: 'poppy pop',
+    tint: 'rgba(255,120,180,0.12)',
+    matrix: saturate(1.45),
+  },
+  {
+    id: 'berry',
+    name: 'berry night',
+    tint: { angle: 160, colors: ['rgba(120,80,170,0.36)', 'rgba(255,120,170,0.28)'] },
+    matrix: saturate(1.15),
   },
 ];
 

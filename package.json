@@ -6,6 +6,7 @@
     "@expo-google-fonts/fredoka": "^0.4.1",
     "@expo-google-fonts/nunito": "^0.4.2",
     "@expo/metro-runtime": "~58.0.17",
+    "@mediapipe/tasks-vision": "^1.2.3",
     "expo": "~58.0.23",
     "expo-camera": "~58.0.14",
     "expo-constants": "~58.0.15",
@@ -14,6 +15,8 @@
     "expo-router": "~58.0.30",
     "expo-splash-screen": "~58.0.13",
     "expo-status-bar": "~58.0.4",
+    "fflate": "^0.8.3",
+    "gifenc": "^1.0.3",
     "html-to-image": "^1.11.13",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -40,7 +43,8 @@
     "serve": "expo serve",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "postinstall": "node scripts/copy-mediapipe.mjs"
   },
   "private": true,
   "overrides": {

@@ -17,7 +17,7 @@ import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { color, motion } from '@/theme';
 
-export type MochiMood = 'happy' | 'wink' | 'sleep';
+export type MochiMood = 'happy' | 'wink' | 'sleep' | 'sad';
 
 type Props = {
   size?: number;
@@ -65,8 +65,18 @@ function Face({ mood }: { mood: MochiMood }) {
       )}
       <Ellipse cx={35} cy={82} rx={7} ry={4.5} fill={color.pink} opacity={0.9} />
       <Ellipse cx={85} cy={82} rx={7} ry={4.5} fill={color.pink} opacity={0.9} />
+      {mood === 'sad' && (
+        <>
+          {/* worried brows and two little tears */}
+          <Path d="M39 62l13-4M81 62l-13-4" stroke={P} strokeWidth={2.6} fill="none" strokeLinecap="round" />
+          <Path d="M43 77q-4.5 6-.5 9.5q4.5-3 .5-9.5z" fill="#9ED8FF" stroke={P} strokeWidth={1.4} />
+          <Path d="M77 77q-4.5 6-.5 9.5q4.5-3 .5-9.5z" fill="#9ED8FF" stroke={P} strokeWidth={1.4} />
+        </>
+      )}
       {mood === 'sleep' ? (
         <Ellipse cx={60} cy={83} rx={2.6} ry={2} fill={P} />
+      ) : mood === 'sad' ? (
+        <Path d="M53 87q7-7 14 0" stroke={P} strokeWidth={2.6} fill="none" strokeLinecap="round" />
       ) : (
         <Path
           d="M54 80q3 4 6 0q3 4 6 0"

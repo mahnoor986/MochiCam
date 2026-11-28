@@ -43,3 +43,7 @@ yarn-error.*
 # playwright
 /test-results/
 /playwright-report/
+
+# MediaPipe wasm is copied from node_modules by scripts/copy-mediapipe.mjs (postinstall)
+public/mediapipe/wasm/
+public/mediapipe/vision_bundle.mjs

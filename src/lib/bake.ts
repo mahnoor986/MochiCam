@@ -1,5 +1,7 @@
 // bakes a filter into a captured photo on a canvas (color matrix + tint) and returns a jpeg data: uri,
 // small enough to keep many of them in the browser's storage.
+import { findFace } from '@/lib/faceTracker';
+import { drawFace, faceGeo } from '@/lib/faces';
 import { filterById } from '@/lib/filters';
 
 const MAX_EDGE = 1280;
@@ -38,7 +40,8 @@ function applyMatrix(ctx: CanvasRenderingContext2D, w: number, h: number, m: num
   ctx.putImageData(data, 0, 0);
 }
 
-export async function bakePhoto(srcUri: string, filterId: string, _id: string): Promise<string> {
+/** `faceId`: an animal face filter to draw on the face that's found in the photo (see lib/faces) */
+export async function bakePhoto(srcUri: string, filterId: string, _id: string, faceId = 'none'): Promise<string> {
   const filter = filterById(filterId);
   const img = await loadImage(srcUri);
 
@@ -52,6 +55,15 @@ export async function bakePhoto(srcUri: string, filterId: string, _id: string): 
   if (!ctx) throw new Error('could not make a canvas');
 
   ctx.drawImage(img, 0, 0, w, h);
+  // look for the face on the untouched photo; the sticker goes on after the color filter so it keeps its own colors
+  let face: Awaited<ReturnType<typeof findFace>> = null;
+  if (faceId !== 'none') {
+    try {
+      face = await findFace(canvas);
+    } catch (e) {
+      console.warn('[mochicam] face filter skipped', e);
+    }
+  }
   if (filter.matrix) applyMatrix(ctx, w, h, filter.matrix);
 
   if (filter.tint) {
@@ -66,6 +78,8 @@ export async function bakePhoto(srcUri: string, filterId: string, _id: string): 
     }
     ctx.fillRect(0, 0, w, h);
   }
+
+  if (face) drawFace(ctx, faceId, faceGeo(face, (p) => [p.x * w, p.y * h]));
 
   return canvas.toDataURL('image/jpeg', QUALITY);
 }

@@ -2,48 +2,60 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { Icon } from '@/components/Icon';
 import { Squishable } from '@/components/Squishable';
-import type { BoothMode } from '@/lib/storage';
+import { BOOTH_MODES, type BoothMode } from '@/lib/storage';
 import { color, layout, radius, shadow, springEase, type } from '@/theme';
 
 const PAD = 5;
-const OPTIONS: { mode: BoothMode; label: string; icon: 'single' | 'strip' }[] = [
-  { mode: 'single', label: 'single', icon: 'single' },
-  { mode: 'four', label: '4-cut', icon: 'strip' },
-];
+export const MODE_LABEL: Record<BoothMode, string> = {
+  single: 'single',
+  four: '4-cut',
+  grid: 'grid',
+  wide: 'wide',
+  burst: 'gif',
+};
+
+export const MODE_HINT: Record<BoothMode, string> = {
+  single: 'one cute shot',
+  four: '4 shots, 1 cute strip',
+  grid: '4 shots, 2×2 collage',
+  wide: '4 shots, 1 wide strip',
+  burst: 'quick burst, looping gif',
+};
 
 type Props = { value: BoothMode; onChange: (m: BoothMode) => void };
 
 /** pill segmented control with a sliding white thumb */
 export function ModeToggle({ value, onChange }: Props) {
   const [w, setW] = useState(0);
-  const half = (w - PAD * 2) / 2;
-  const x = useSharedValue(value === 'four' ? 1 : 0);
+  const half = (w - PAD * 2) / BOOTH_MODES.length;
+  const idx = BOOTH_MODES.indexOf(value);
+  const x = useSharedValue(idx);
 
   useEffect(() => {
-    x.value = withTiming(value === 'four' ? 1 : 0, { duration: 380, easing: springEase });
-  }, [value, x]);
+    x.value = withTiming(idx, { duration: 380, easing: springEase });
+  }, [idx, x]);
 
   const thumb = useAnimatedStyle(() => ({ transform: [{ translateX: x.value * half }] }));
 
   return (
     <View style={styles.track} onLayout={(e) => setW(e.nativeEvent.layout.width)} accessibilityRole="radiogroup">
       {w > 0 && <Animated.View style={[styles.thumb, { width: half }, thumb]} />}
-      {OPTIONS.map((o) => {
-        const on = o.mode === value;
+      {BOOTH_MODES.map((mode) => {
+        const on = mode === value;
         const c = on ? color.plum : color.plumSoft;
         return (
           <Squishable
-            key={o.mode}
+            key={mode}
             style={styles.opt}
-            onPress={() => onChange(o.mode)}
+            onPress={() => onChange(mode)}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
-            accessibilityLabel={o.label}
+            accessibilityLabel={MODE_LABEL[mode]}
           >
-            <Icon name={o.icon} size={20} color={c} />
-            <Text style={[styles.label, { color: c }]}>{o.label}</Text>
+            <Text style={[styles.label, { color: c }]} numberOfLines={1}>
+              {MODE_LABEL[mode]}
+            </Text>
           </Squishable>
         );
       })}
@@ -76,5 +88,5 @@ const styles = StyleSheet.create({
     gap: 6,
     borderRadius: radius.pill,
   },
-  label: { ...type.heading, fontSize: 17, lineHeight: 20, includeFontPadding: false },
+  label: { ...type.heading, fontSize: 15, lineHeight: 20, includeFontPadding: false },
 });
