@@ -49,6 +49,13 @@ const ICONS = {
       <Path d="M5 13v5a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18v-5" />
     </>
   ),
+  download: (
+    <>
+      <Path d="M12 3.5V15" />
+      <Path d="M7.5 10.5L12 15l4.5-4.5" />
+      <Path d="M5 19.5h14" />
+    </>
+  ),
   trash: (
     <>
       <Path d="M4 7h16" />

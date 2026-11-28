@@ -7,6 +7,7 @@ import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, ZoomIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BottomSheet } from '@/components/BottomSheet';
 import { Countdown } from '@/components/Countdown';
 import { CHIP_WIDTH, FilterChip } from '@/components/FilterChip';
 import { FlashOverlay } from '@/components/FlashOverlay';
@@ -98,6 +99,8 @@ export default function Camera() {
   const flipping = useRef(false);
   const reduced = useReducedMotion();
   const [sheetH, setSheetH] = useState(260);
+  /** the photo just taken, waiting for "save" or "toss" */
+  const [review, setReview] = useState<{ id: string; uri: string; filterId: string } | null>(null);
 
   // every capture run gets a token; leaving the screen bumps it, which cancels any countdown in flight
   const run = useRef(0);
@@ -112,6 +115,7 @@ export default function Camera() {
         setBusy(false);
         setCd(null);
         setDone(0);
+        setReview(null);
       };
     }, []),
   );
@@ -152,27 +156,35 @@ export default function Camera() {
   async function captureSingle(t: number) {
     const pic = await snap(t);
     if (!pic) return;
-    // from here on the photo exists, so finish saving it even if the screen is left
     const id = newId();
     const uri = await bake(pic.uri, id);
+    if (!alive(t)) return; // left the screen mid-capture: the photo is dropped, nothing was saved
+    // nothing is saved yet: the review card asks first
+    setReview({ id, uri, filterId: filter.id });
+  }
+
+  function saveReview() {
+    if (!review) return;
     app.addItem({
-      id,
+      id: review.id,
       type: 'photo',
-      uri,
-      filter: filter.id,
+      uri: review.uri,
+      filter: review.filterId,
       frame: null,
       caption: '',
       showDate: false,
       showCaption: false,
       createdAt: nowMs(),
     });
+    setReview(null);
     haptic.saved();
-    if (!alive(t)) return;
     toast('saved to your gallery!');
     heartsFromShutter();
-    setTimeout(() => {
-      if (alive(t)) toast('one more? ✨', 1500);
-    }, 2300);
+  }
+
+  function discardReview() {
+    setReview(null);
+    toast('tossed! try again ✨', 1400);
   }
 
   async function captureStrip(t: number) {
@@ -401,6 +413,19 @@ export default function Camera() {
           </View>
         </View>
       </View>
+
+      {review && (
+        <BottomSheet onClose={discardReview} label="save this photo?">
+          <Text style={[type.heading, styles.reviewTitle]}>keep this one? ♡</Text>
+          <View style={styles.reviewPhoto}>
+            <Image source={{ uri: review.uri }} style={styles.fill} resizeMode="cover" />
+          </View>
+          <View style={styles.reviewBtns}>
+            <PillButton variant="ghost" label="toss it" icon={<Icon name="trash" size={20} />} onPress={discardReview} style={styles.fill1} />
+            <PillButton label="save" icon={<Icon name="check" size={20} color={color.white} />} onPress={saveReview} style={styles.fill1} />
+          </View>
+        </BottomSheet>
+      )}
     </View>
   );
 }
@@ -431,6 +456,18 @@ const styles = StyleSheet.create({
   chipGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, paddingHorizontal: 16 },
   fill: { width: '100%', height: '100%' },
   center: { textAlign: 'center' },
+  reviewTitle: { textAlign: 'center', color: color.plum },
+  reviewPhoto: {
+    alignSelf: 'center',
+    width: '56%',
+    maxWidth: 240,
+    aspectRatio: 3 / 4,
+    borderRadius: radius.card,
+    overflow: 'hidden',
+    boxShadow: shadow.lift,
+  },
+  reviewBtns: { flexDirection: 'row', gap: 12, width: '100%' },
+  fill1: { flex: 1 },
   noCam: { flex: 1, backgroundColor: color.cream, paddingHorizontal: 20, gap: 16 },
   noCamBtn: { width: '100%', maxWidth: 420, alignSelf: 'center' },
   noCamBody: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },

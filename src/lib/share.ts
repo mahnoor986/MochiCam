@@ -21,13 +21,24 @@ export async function shareImage(uri: string, what: 'photo' | 'strip'): Promise<
     }
   }
 
+  saveFile(blob, file.name);
+  return true;
+}
+
+function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = file.name;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** saves the jpeg to the device (the browser's downloads / the phone's photos). false when there's nothing to save */
+export async function downloadImage(uri: string, what: 'photo' | 'strip'): Promise<boolean> {
+  if (!uri) return false;
+  saveFile(await toBlob(uri), `mochicam-${what}-${Date.now().toString(36)}.jpg`);
   return true;
 }

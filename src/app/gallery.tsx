@@ -27,7 +27,7 @@ import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { whenOf } from '@/lib/dates';
 import { filterById } from '@/lib/filters';
 import { asFrame, frameName } from '@/lib/frames';
-import { shareImage } from '@/lib/share';
+import { downloadImage, shareImage } from '@/lib/share';
 import type { GalleryItem } from '@/lib/storage';
 import { useApp } from '@/state/AppState';
 import { color, radius, shadow, springEase, type, useLayout } from '@/theme';
@@ -90,7 +90,13 @@ function Cell({ item, size, onPress }: { item: GalleryItem; size: number; onPres
   );
 }
 
-function Viewer(props: { item: GalleryItem; onClose: () => void; onShare: () => void; onDelete: () => void }) {
+function Viewer(props: {
+  item: GalleryItem;
+  onClose: () => void;
+  onShare: () => void;
+  onDownload: () => void;
+  onDelete: () => void;
+}) {
   const { item } = props;
   const insets = useSafeAreaInsets();
   const { gutter, width, height, wide } = useLayout();
@@ -143,21 +149,28 @@ function Viewer(props: { item: GalleryItem; onClose: () => void; onShare: () => 
           )}
         </Animated.View>
       </View>
-      <View style={styles.two}>
+      <View style={styles.actions}>
         <PillButton
-          variant="secondary"
-          label="share"
-          icon={<Icon name="share" size={20} />}
-          onPress={props.onShare}
-          style={styles.flex}
+          label="download to my phone"
+          icon={<Icon name="download" size={20} color={color.white} />}
+          onPress={props.onDownload}
         />
-        <PillButton
-          variant="ghost"
-          label="delete"
-          icon={<Icon name="trash" size={20} />}
-          onPress={props.onDelete}
-          style={styles.flex}
-        />
+        <View style={styles.two}>
+          <PillButton
+            variant="secondary"
+            label="share"
+            icon={<Icon name="share" size={20} />}
+            onPress={props.onShare}
+            style={styles.flex}
+          />
+          <PillButton
+            variant="ghost"
+            label="delete"
+            icon={<Icon name="trash" size={20} />}
+            onPress={props.onDelete}
+            style={styles.flex}
+          />
+        </View>
       </View>
     </Animated.View>
   );
@@ -203,6 +216,18 @@ export default function Gallery() {
     if (!ok) toast(open.type === 'strip' && !open.uri ? 'open it once to save it first ♡' : "can't share right now ♡");
   };
 
+  const download = async () => {
+    if (!open) return;
+    const ok = await downloadImage(open.uri, open.type === 'strip' ? 'strip' : 'photo').catch(() => false);
+    toast(
+      ok
+        ? 'downloaded ♡'
+        : open.type === 'strip' && !open.uri
+          ? 'open it once to save it first ♡'
+          : "can't download right now ♡",
+    );
+  };
+
   const reallyDelete = () => {
     if (!open) return;
     const it = open;
@@ -246,7 +271,15 @@ export default function Gallery() {
         </ScrollView>
       </Animated.View>
 
-      {open && <Viewer item={open} onClose={() => setOpenId(null)} onShare={share} onDelete={() => setConfirm(true)} />}
+      {open && (
+        <Viewer
+          item={open}
+          onClose={() => setOpenId(null)}
+          onShare={share}
+          onDownload={download}
+          onDelete={() => setConfirm(true)}
+        />
+      )}
 
       {confirm && open && (
         <BottomSheet onClose={() => setConfirm(false)} label="confirm delete">
@@ -337,6 +370,7 @@ const styles = StyleSheet.create({
   vTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   vBody: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   vPhoto: { aspectRatio: 3 / 4, borderRadius: radius.card, overflow: 'hidden', boxShadow: shadow.lift },
+  actions: { gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   two: { flexDirection: 'row', gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
   sheetMochi: { alignSelf: 'center' },
   sheetBody: { marginTop: -8 },
