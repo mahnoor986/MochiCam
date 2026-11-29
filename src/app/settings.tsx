@@ -20,12 +20,14 @@ import { useToast } from '@/components/Toast';
 import { sound } from '@/lib/sound';
 import { downloadZip } from '@/lib/zip';
 import { useApp } from '@/state/AppState';
+import { useAuth } from '@/state/AuthState';
 import { color, radius, shadow, type, useLayout } from '@/theme';
 
 const TIMERS = [3, 5, 10, 0];
 
 export default function Settings() {
   const app = useApp();
+  const auth = useAuth();
   const toast = useToast();
   const insets = useSafeAreaInsets();
   const { gutter } = useLayout();
@@ -73,6 +75,27 @@ export default function Settings() {
                 iconSize={20}
                 label="change your name"
                 onPress={() => router.push({ pathname: '/name', params: { edit: '1' } })}
+              />
+            </View>
+          </Card>
+
+          <Card style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.flex}>
+                <Text style={[type.heading, styles.plum]}>your account</Text>
+                <Text style={[type.caption, styles.sub]} numberOfLines={1}>
+                  {auth.user?.email}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.two}>
+              <PillButton
+                variant="ghost"
+                label="sign out"
+                onPress={() => {
+                  auth.signOut().catch(() => {});
+                }}
+                style={styles.flex}
               />
             </View>
           </Card>
@@ -144,7 +167,7 @@ export default function Settings() {
           </View>
 
           <Text style={[type.caption, styles.sub, styles.center]}>
-            your photos live in this browser only. download a backup before clearing site data ♡
+            your photos are saved to your private account, so they follow you to any device you sign in on ♡
           </Text>
         </ScrollView>
       </Animated.View>
@@ -154,7 +177,7 @@ export default function Settings() {
           <Mochi size={70} mood="sad" style={styles.sheetMochi} />
           <Text style={[type.heading, styles.plum, styles.center]}>clear every photo?</Text>
           <Text style={[type.body, styles.sub, styles.center]}>
-            this can&apos;t be undone. download a backup first if you want to keep them
+            this removes them from this device and from your account. download a backup first if you want to keep them
           </Text>
           <View style={styles.two}>
             <PillButton variant="ghost" label="keep them ♡" onPress={() => setConfirmClear(false)} style={styles.flex} />

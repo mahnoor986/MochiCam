@@ -18,6 +18,8 @@ export type GalleryItem = {
   showDate: boolean;
   showCaption: boolean;
   createdAt: number;
+  /** last time anything about it changed (ms); decides which copy wins when syncing with the cloud */
+  updatedAt?: number;
   /** hearted in the gallery */
   favorite?: boolean;
   /** strips only: the 4 baked shots, kept so the strip can be re-exported with another frame */
@@ -38,14 +40,13 @@ export type Stored = {
   gallery: GalleryItem[];
 };
 
-const KEY = {
-  name: 'mochicam:name',
-  firstLaunch: 'mochicam:firstLaunch',
-  mode: 'mochicam:mode',
-  timer: 'mochicam:timer',
-  sound: 'mochicam:sound',
-  gallery: 'mochicam:gallery',
-} as const;
+const FIELDS = ['name', 'firstLaunch', 'mode', 'timer', 'sound', 'gallery'] as const;
+type Field = (typeof FIELDS)[number];
+
+/** everything is kept per account, so people who share one browser never see each other's photos */
+const keyFor = (uid: string, field: string) => `mochicam:${uid}:${field}`;
+/** where things were kept before accounts existed */
+const legacyKey = (field: Field) => `mochicam:${field}`;
 
 const DB = 'mochicam';
 const STORE = 'kv';
@@ -83,39 +84,96 @@ const getMany = async (keys: string[]) => {
 
 const setMany = (rows: [string, string][]) => run('readwrite', (s) => rows.map(([k, v]) => s.put(v, k))).then(() => {});
 
-export async function loadAll(): Promise<Stored> {
+const deleteMany = (keys: string[]) => run('readwrite', (s) => keys.map((k) => s.delete(k))).then(() => {});
+
+export async function loadAll(uid: string): Promise<Stored> {
   let rows: Record<string, string | undefined> = {};
   try {
-    rows = await getMany(Object.values(KEY));
+    rows = await getMany(FIELDS.map((f) => keyFor(uid, f)));
   } catch {
     // storage blocked (some private modes): run with an empty gallery rather than not at all
   }
+  const get = (f: Field) => rows[keyFor(uid, f)];
   let gallery: GalleryItem[] = [];
   try {
-    gallery = JSON.parse(rows[KEY.gallery] ?? '[]');
+    gallery = JSON.parse(get('gallery') ?? '[]');
   } catch {
     // a broken index should never brick the app; start fresh
   }
   return {
-    name: rows[KEY.name] ?? '',
-    firstLaunch: rows[KEY.firstLaunch] !== 'false',
-    mode: BOOTH_MODES.find((m) => m === rows[KEY.mode]) ?? 'single',
-    timer: [0, 3, 5, 10].includes(Number(rows[KEY.timer])) && rows[KEY.timer] !== undefined ? Number(rows[KEY.timer]) : 3,
-    sound: rows[KEY.sound] !== 'false',
+    name: get('name') ?? '',
+    firstLaunch: get('firstLaunch') !== 'false',
+    mode: BOOTH_MODES.find((m) => m === get('mode')) ?? 'single',
+    timer: [0, 3, 5, 10].includes(Number(get('timer'))) && get('timer') !== undefined ? Number(get('timer')) : 3,
+    sound: get('sound') !== 'false',
     gallery,
   };
 }
 
-export const saveName = (name: string) =>
+export const saveName = (uid: string, name: string) =>
   setMany([
-    [KEY.name, name],
-    [KEY.firstLaunch, 'false'],
+    [keyFor(uid, 'name'), name],
+    [keyFor(uid, 'firstLaunch'), 'false'],
   ]);
 
-export const saveMode = (mode: BoothMode) => setMany([[KEY.mode, mode]]);
+export const saveMode = (uid: string, mode: BoothMode) => setMany([[keyFor(uid, 'mode'), mode]]);
 
-export const saveTimer = (timer: number) => setMany([[KEY.timer, String(timer)]]);
+export const saveTimer = (uid: string, timer: number) => setMany([[keyFor(uid, 'timer'), String(timer)]]);
 
-export const saveSound = (sound: boolean) => setMany([[KEY.sound, String(sound)]]);
+export const saveSound = (uid: string, sound: boolean) => setMany([[keyFor(uid, 'sound'), String(sound)]]);
 
-export const saveGallery = (items: GalleryItem[]) => setMany([[KEY.gallery, JSON.stringify(items)]]);
+export const saveGallery = (uid: string, items: GalleryItem[]) =>
+  setMany([[keyFor(uid, 'gallery'), JSON.stringify(items)]]);
+
+// ---- photos from before accounts existed -----------------------------------------------------------------------
+// they stay where they are until the person says "add them to my account", so a friend signing in first on someone
+// else's browser never takes (or uploads) photos that aren't theirs.
+
+/** how many photos from before accounts are still sitting in this browser (0 if none, or once dismissed) */
+export async function countLegacy(uid: string): Promise<number> {
+  try {
+    const rows = await getMany([legacyKey('gallery'), keyFor(uid, 'legacyDismissed')]);
+    if (rows[keyFor(uid, 'legacyDismissed')]) return 0;
+    const list = JSON.parse(rows[legacyKey('gallery')] ?? '[]');
+    return Array.isArray(list) ? list.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** moves the old photos into this account's gallery and clears the old copy; returns them so they can be shown now */
+export async function takeLegacy(uid: string): Promise<GalleryItem[]> {
+  const rows = await getMany([legacyKey('gallery')]);
+  let list: GalleryItem[] = [];
+  try {
+    list = JSON.parse(rows[legacyKey('gallery')] ?? '[]');
+  } catch {
+    // unreadable: nothing to take
+  }
+  await deleteMany([legacyKey('gallery')]);
+  return Array.isArray(list) ? list : [];
+}
+
+export const dismissLegacy = (uid: string) => setMany([[keyFor(uid, 'legacyDismissed'), '1']]);
+
+// ---- cloud sync bookkeeping ------------------------------------------------------------------------------------
+
+/** what has already been sent to the cloud for each item, and deletes still waiting to be sent */
+export type SyncState = {
+  done: Record<string, { at: number; sig: string }>;
+  pendingDeletes: { id: string; at: number }[];
+};
+
+export async function loadSyncState(uid: string): Promise<SyncState> {
+  try {
+    const rows = await getMany([keyFor(uid, 'sync')]);
+    const parsed = JSON.parse(rows[keyFor(uid, 'sync')] ?? 'null');
+    if (parsed && typeof parsed === 'object') return { done: parsed.done ?? {}, pendingDeletes: parsed.pendingDeletes ?? [] };
+  } catch {
+    // start clean
+  }
+  return { done: {}, pendingDeletes: [] };
+}
+
+export const saveSyncState = (uid: string, state: SyncState) =>
+  setMany([[keyFor(uid, 'sync'), JSON.stringify(state)]]);

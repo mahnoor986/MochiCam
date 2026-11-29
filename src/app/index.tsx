@@ -18,9 +18,12 @@ import { Mochi } from '@/components/Mochi';
 import { Sparkle } from '@/components/Sparkle';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { useApp } from '@/state/AppState';
+import { useAuth } from '@/state/AuthState';
 import { color, radius, springEase, type } from '@/theme';
 
 const SPLASH_MS = 2400;
+/** the splash lasts a moment the first time only; coming back here after signing in/out shouldn't wait again */
+let splashSeen = false;
 
 function Dot({ fill, delay }: { fill: string; delay: number }) {
   const reduced = useReducedMotion();
@@ -46,19 +49,24 @@ function Dot({ fill, delay }: { fill: string; delay: number }) {
 
 export default function Splash() {
   const { ready, firstLaunch } = useApp();
+  const auth = useAuth();
   const insets = useSafeAreaInsets();
-  const [timeUp, setTimeUp] = useState(false);
+  const [timeUp, setTimeUp] = useState(splashSeen);
   const pop = useSharedValue(0);
 
   useEffect(() => {
     pop.value = withTiming(1, { duration: 800, easing: springEase });
-    const id = setTimeout(() => setTimeUp(true), SPLASH_MS);
+    const id = setTimeout(() => {
+      splashSeen = true;
+      setTimeUp(true);
+    }, splashSeen ? 0 : SPLASH_MS);
     return () => clearTimeout(id);
   }, [pop]);
 
   useEffect(() => {
-    if (ready && timeUp) router.replace(firstLaunch ? '/permissions' : '/home');
-  }, [ready, timeUp, firstLaunch]);
+    if (!(ready && auth.ready && timeUp)) return;
+    router.replace(!auth.user ? '/auth' : firstLaunch ? '/permissions' : '/home');
+  }, [ready, auth.ready, auth.user, timeUp, firstLaunch]);
 
   const popStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, pop.value),

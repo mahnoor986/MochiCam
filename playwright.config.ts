@@ -25,5 +25,7 @@ export default defineConfig({
     url: 'http://localhost:8081',
     reuseExistingServer: true,
     timeout: 240_000,
+    // the test build signs in a fake user and skips the cloud (see src/lib/supabase.ts)
+    env: { EXPO_PUBLIC_E2E: '1' },
   },
 });

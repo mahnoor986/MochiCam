@@ -20,6 +20,7 @@ import { Squishable } from '@/components/Squishable';
 import { useToast } from '@/components/Toast';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { displayName, useApp } from '@/state/AppState';
+import { useAuth } from '@/state/AuthState';
 import { color, radius, shadow, type } from '@/theme';
 
 const PICKS = ['sara', 'bestie', 'sunshine'];
@@ -51,6 +52,7 @@ function BeatingHeart() {
 export default function Name() {
   const { edit } = useLocalSearchParams<{ edit?: string }>();
   const app = useApp();
+  const auth = useAuth();
   const toast = useToast();
   const hearts = useHearts();
   const [draft, setDraft] = useState(edit ? app.name : '');
@@ -60,6 +62,7 @@ export default function Name() {
   const save = () => {
     if (!name) return;
     app.setName(name);
+    auth.setDisplayName(name).catch(() => {});
     if (edit && router.canGoBack()) router.back();
     else router.replace('/home');
     toast(edit ? `hi again, ${name}! ✨` : `nice to meet you, ${name}!`);

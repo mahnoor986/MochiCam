@@ -12,6 +12,7 @@ import { PillButton } from '@/components/PillButton';
 import { Screen } from '@/components/Screen';
 import { Sparkle } from '@/components/Sparkle';
 import { Squishable } from '@/components/Squishable';
+import { useToast } from '@/components/Toast';
 import { whenOf } from '@/lib/dates';
 import { thumbOf, type GalleryItem } from '@/lib/storage';
 import { useApp } from '@/state/AppState';
@@ -79,7 +80,8 @@ function GalleryCard({ items, onPress }: { items: GalleryItem[]; onPress: () => 
 }
 
 export default function Home() {
-  const { name, mode, setMode, gallery } = useApp();
+  const { name, mode, setMode, gallery, legacyCount, importLegacy, dismissLegacy } = useApp();
+  const toast = useToast();
   const { wide } = useLayout();
 
   const body = (
@@ -95,6 +97,23 @@ export default function Home() {
       </View>
 
       {!wide && <Hero />}
+
+      {legacyCount > 0 && (
+        <Card style={styles.legacy}>
+          <Text style={[type.heading, styles.plum]}>found {legacyCount} older {legacyCount === 1 ? 'photo' : 'photos'} ♡</Text>
+          <Text style={[type.caption, styles.sub]}>
+            they were taken on this device before accounts. add them to your account? only add them if they&apos;re yours.
+          </Text>
+          <View style={styles.legacyBtns}>
+            <PillButton variant="ghost" label="not now" onPress={dismissLegacy} style={styles.legacyBtn} />
+            <PillButton
+              label="add them"
+              onPress={() => importLegacy().then((n) => toast(`added ${n} ${n === 1 ? 'photo' : 'photos'} ♡`))}
+              style={styles.legacyBtn}
+            />
+          </View>
+        </Card>
+      )}
 
       <Card style={styles.mode}>
         <View style={styles.modeRow}>
@@ -125,7 +144,10 @@ const styles = StyleSheet.create({
   wideScreen: { flexDirection: 'row', gap: 48, alignItems: 'stretch', paddingVertical: 12 },
   wideCol: { flex: 1, maxWidth: 480, gap: 18, justifyContent: 'center' },
   top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, paddingTop: 6 },
-  greet: { flex: 1, minWidth: 0 },  hero: {
+  greet: { flex: 1, minWidth: 0 },
+  legacy: { padding: 16, gap: 8 },
+  legacyBtns: { flexDirection: 'row', gap: 10 },
+  legacyBtn: { flex: 1, height: 48 },  hero: {
     flex: 1,
     minHeight: 190,
     borderRadius: radius.sheet,

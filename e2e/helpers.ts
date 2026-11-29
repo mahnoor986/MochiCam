@@ -61,7 +61,7 @@ export async function storedGallery(page: Page): Promise<StoredItem[]> {
       q.onerror = () => rej(q.error);
     });
     const raw: string | undefined = await new Promise((res) => {
-      const q = db.transaction('kv').objectStore('kv').get('mochicam:gallery');
+      const q = db.transaction('kv').objectStore('kv').get('mochicam:e2e:gallery');
       q.onsuccess = () => res(q.result);
     });
     db.close();

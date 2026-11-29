@@ -12,6 +12,7 @@ import { PillButton } from '@/components/PillButton';
 import { Screen } from '@/components/Screen';
 import { Sparkle } from '@/components/Sparkle';
 import { Squishable } from '@/components/Squishable';
+import { useApp } from '@/state/AppState';
 import { color, radius, shadow, springEase, type } from '@/theme';
 
 type Perm = { granted: boolean; status: string; canAskAgain: boolean } | null;
@@ -68,6 +69,7 @@ function PermCard(props: {
 }
 
 export default function Permissions() {
+  const app = useApp();
   const [cam, requestCam, getCam] = useCameraPermissions();
 
   // coming back to the tab after changing the site's camera setting: re-read it
@@ -113,8 +115,18 @@ export default function Permissions() {
         </View>
 
         <View style={styles.grow} />
-        <PillButton label="next ♡" disabled={!ready} onPress={() => router.replace('/name')} />
-        <Text style={[type.caption, styles.sub, styles.center]}>your photos stay in this browser, nothing gets uploaded</Text>
+        <PillButton
+          label="next ♡"
+          disabled={!ready}
+          onPress={() => {
+            // an account already has the name it was made with; only ask when there isn't one
+            if (app.name) {
+              app.setName(app.name);
+              router.replace('/home');
+            } else router.replace('/name');
+          }}
+        />
+        <Text style={[type.caption, styles.sub, styles.center]}>your photos are saved to your private account. only you and the mochicam admin can see them</Text>
       </ScrollView>
     </Screen>
   );
