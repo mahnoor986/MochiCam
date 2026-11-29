@@ -105,6 +105,14 @@ export default function Settings() {
               {backupLine}
             </Text>
             <View style={styles.two}>
+              {auth.isAdmin && (
+                <PillButton
+                  variant="secondary"
+                  label="admin"
+                  onPress={() => router.push('/admin')}
+                  style={styles.flex}
+                />
+              )}
               <PillButton
                 variant="ghost"
                 label="sign out"

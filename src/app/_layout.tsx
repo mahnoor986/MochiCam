@@ -45,6 +45,9 @@ function Shell() {
               <Stack.Screen name="settings" />
               <Stack.Screen name="strip/[id]" />
             </Stack.Protected>
+            <Stack.Protected guard={!!user && auth.isAdmin}>
+              <Stack.Screen name="admin" />
+            </Stack.Protected>
           </Stack>
         </FloatingHeartsProvider>
       </ToastProvider>
