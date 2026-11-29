@@ -1,22 +1,27 @@
 // everything the booth remembers for the signed-in person: name, settings and the gallery. it's kept per account in the
-// browser, so people who share one browser never see each other's photos.
+// browser (so shared browsers stay private) and copied to their Supabase account in the background (see lib/cloud).
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { DELETE_DELAY_MS, syncOnce, type SyncStatus } from '@/lib/cloud';
 import { setSoundOn } from '@/lib/sound';
 import {
   countLegacy,
   dismissLegacy,
   loadAll,
+  loadSyncState,
   saveGallery,
   saveMode,
   saveName,
   saveSound,
+  saveSyncState,
   saveTimer,
   takeLegacy,
   type BoothMode,
   type GalleryItem,
   type Stored,
+  type SyncState,
 } from '@/lib/storage';
+import { FAKE_BACKEND } from '@/lib/supabase';
 
 type AppState = Stored & {
   ready: boolean;
@@ -36,6 +41,9 @@ type AppState = Stored & {
   restoreItems: (items: GalleryItem[]) => void;
   toggleFavorite: (id: string) => void;
   clearGallery: () => void;
+  /** cloud backup progress */
+  sync: SyncStatus;
+  syncNow: () => void;
   /** photos from before accounts that are still in this browser, waiting for "add them to my account" */
   legacyCount: number;
   importLegacy: () => Promise<number>;
@@ -49,6 +57,7 @@ export const displayName = (s: string) => s.trim().toLowerCase();
 
 const EMPTY: Stored = { name: '', firstLaunch: true, mode: 'single', timer: 3, sound: true, gallery: [] };
 const newestFirst = (a: GalleryItem, b: GalleryItem) => b.createdAt - a.createdAt;
+const EMPTY_SYNC: SyncState = { done: {}, pendingDeletes: [] };
 
 type Props = {
   /** null while signed out */
@@ -63,25 +72,33 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
   // signed out there's nothing to load; the provider is remounted (see the key in _layout) whenever the account changes
   const [ready, setReady] = useState(!uid);
   const [data, setData] = useState<Stored>(EMPTY);
+  const [sync, setSync] = useState<SyncStatus>({ state: 'off', pending: 0 });
   const [legacyCount, setLegacyCount] = useState(0);
 
   const uidRef = useRef(uid);
   const galleryRef = useRef(data.gallery);
+  const syncRef = useRef<SyncState>(EMPTY_SYNC);
   const loadedFor = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const busy = useRef(false);
+  const rerun = useRef(false);
+  const statusRef = useRef(sync);
   useEffect(() => {
     uidRef.current = uid;
     galleryRef.current = data.gallery;
+    statusRef.current = sync;
   });
 
   // load this account's data whenever the signed-in person changes
   useEffect(() => {
     if (!uid) return;
     let alive = true;
-    Promise.all([loadAll(uid), countLegacy(uid)])
-      .then(([d, legacy]) => {
+    Promise.all([loadAll(uid), loadSyncState(uid), countLegacy(uid)])
+      .then(([d, s, legacy]) => {
         if (!alive) return;
         setData({ ...d, name: d.name || displayName(defaultName) });
         setSoundOn(d.sound);
+        syncRef.current = s;
         setLegacyCount(legacy);
         loadedFor.current = uid;
       })
@@ -98,6 +115,10 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
   useEffect(() => {
     if (ready && uid && loadedFor.current === uid) saveGallery(uid, data.gallery);
   }, [ready, uid, data.gallery]);
+
+  const persistSync = useCallback(() => {
+    if (uidRef.current) saveSyncState(uidRef.current, syncRef.current).catch(() => {});
+  }, []);
 
   // ---- settings
   const setName = useCallback((raw: string) => {
@@ -134,19 +155,47 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
     }));
   }, []);
 
-  const removeItem = useCallback((id: string) => {
-    setData((d) => ({ ...d, gallery: d.gallery.filter((g) => g.id !== id) }));
-  }, []);
+  /** deletes are sent to the account a little later, so undo can still cancel them */
+  const queueDeletes = useCallback(
+    (ids: string[]) => {
+      const at = Date.now();
+      const known = new Set(syncRef.current.pendingDeletes.map((d) => d.id));
+      syncRef.current = {
+        ...syncRef.current,
+        pendingDeletes: [...syncRef.current.pendingDeletes, ...ids.filter((id) => !known.has(id)).map((id) => ({ id, at }))],
+      };
+      persistSync();
+    },
+    [persistSync],
+  );
 
-  const removeItems = useCallback((ids: string[]) => {
-    const gone = galleryRef.current.filter((g) => ids.includes(g.id));
-    setData((d) => ({ ...d, gallery: d.gallery.filter((g) => !ids.includes(g.id)) }));
-    return gone;
-  }, []);
+  const removeItem = useCallback(
+    (id: string) => {
+      queueDeletes([id]);
+      setData((d) => ({ ...d, gallery: d.gallery.filter((g) => g.id !== id) }));
+    },
+    [queueDeletes],
+  );
 
-  const restoreItems = useCallback((items: GalleryItem[]) => {
-    setData((d) => ({ ...d, gallery: [...items, ...d.gallery].sort(newestFirst) }));
-  }, []);
+  const removeItems = useCallback(
+    (ids: string[]) => {
+      const gone = galleryRef.current.filter((g) => ids.includes(g.id));
+      queueDeletes(gone.map((g) => g.id));
+      setData((d) => ({ ...d, gallery: d.gallery.filter((g) => !ids.includes(g.id)) }));
+      return gone;
+    },
+    [queueDeletes],
+  );
+
+  const restoreItems = useCallback(
+    (items: GalleryItem[]) => {
+      const back = new Set(items.map((i) => i.id));
+      syncRef.current = { ...syncRef.current, pendingDeletes: syncRef.current.pendingDeletes.filter((d) => !back.has(d.id)) };
+      persistSync();
+      setData((d) => ({ ...d, gallery: [...items, ...d.gallery].sort(newestFirst) }));
+    },
+    [persistSync],
+  );
 
   const toggleFavorite = useCallback((id: string) => {
     setData((d) => ({
@@ -155,7 +204,80 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
     }));
   }, []);
 
-  const clearGallery = useCallback(() => setData((d) => ({ ...d, gallery: [] })), []);
+  const clearGallery = useCallback(() => {
+    queueDeletes(galleryRef.current.map((g) => g.id));
+    setData((d) => ({ ...d, gallery: [] }));
+  }, [queueDeletes]);
+
+  // ---- cloud backup
+  const scheduleSync = useCallback((delay: number) => {
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => runSyncRef.current(), delay);
+  }, []);
+
+  const runSyncRef = useRef<() => void>(() => {});
+  const runSync = useCallback(async () => {
+    const id = uidRef.current;
+    if (!id || FAKE_BACKEND || loadedFor.current !== id) return;
+    if (busy.current) {
+      rerun.current = true;
+      return;
+    }
+    busy.current = true;
+    try {
+      await syncOnce({
+        uid: id,
+        getGallery: () => galleryRef.current,
+        getState: () => syncRef.current,
+        saveState: (s) => {
+          syncRef.current = s;
+          persistSync();
+        },
+        addPulled: (items) =>
+          setData((d) => ({
+            ...d,
+            gallery: [...items, ...d.gallery.filter((g) => !items.some((i) => i.id === g.id))].sort(newestFirst),
+          })),
+        replacePulled: (item) => setData((d) => ({ ...d, gallery: d.gallery.map((g) => (g.id === item.id ? item : g)) })),
+        onStatus: setSync,
+      });
+    } finally {
+      busy.current = false;
+      if (rerun.current) {
+        rerun.current = false;
+        scheduleSync(500);
+      } else if (statusRef.current.state === 'error') {
+        scheduleSync(30_000); // try again in a bit (offline, or the cloud was busy)
+      } else if (syncRef.current.pendingDeletes.length) {
+        scheduleSync(DELETE_DELAY_MS + 500); // deletes wait a few seconds so undo works
+      }
+    }
+  }, [persistSync, scheduleSync]);
+  useEffect(() => {
+    runSyncRef.current = runSync;
+  }, [runSync]);
+
+  // sync soon after the gallery changes, when the account loads, and whenever the tab comes back or the net returns
+  useEffect(() => {
+    if (!ready || !uid || FAKE_BACKEND) return;
+    scheduleSync(2500);
+    return () => clearTimeout(timerRef.current);
+  }, [ready, uid, data.gallery, scheduleSync]);
+
+  useEffect(() => {
+    if (!uid || FAKE_BACKEND) return;
+    const wake = () => {
+      if (document.visibilityState !== 'hidden') scheduleSync(300);
+    };
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [uid, scheduleSync]);
+
+  const syncNow = useCallback(() => scheduleSync(0), [scheduleSync]);
 
   // ---- photos from before accounts
   const importLegacy = useCallback(async () => {
@@ -190,6 +312,8 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
       restoreItems,
       toggleFavorite,
       clearGallery,
+      sync: FAKE_BACKEND ? ({ state: 'off', pending: 0 } as SyncStatus) : sync,
+      syncNow,
       legacyCount,
       importLegacy,
       dismissLegacy: dismissOld,
@@ -209,6 +333,8 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
       restoreItems,
       toggleFavorite,
       clearGallery,
+      sync,
+      syncNow,
       legacyCount,
       importLegacy,
       dismissOld,

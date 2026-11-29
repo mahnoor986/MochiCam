@@ -33,6 +33,18 @@ export default function Settings() {
   const { gutter } = useLayout();
   const [confirmClear, setConfirmClear] = useState(false);
 
+  const s = app.sync;
+  const backupLine =
+    s.state === 'off'
+      ? 'cloud backup is off in this build'
+      : s.state === 'syncing'
+        ? `saving to your account… ${s.pending} to go`
+        : s.state === 'error'
+          ? "can't reach your account right now, i'll keep trying"
+          : s.pending > 0
+            ? `${s.pending} waiting to be saved`
+            : 'all your photos are safely saved ✓';
+
   const backup = async () => {
     const n = await downloadZip(app.gallery).catch(() => 0);
     toast(n ? `${n} ${n === 1 ? 'photo' : 'photos'} saved as a zip ♡` : 'nothing to download yet ♡');
@@ -87,7 +99,11 @@ export default function Settings() {
                   {auth.user?.email}
                 </Text>
               </View>
+              <IconButton icon="flip" iconSize={20} label="save to my account now" onPress={app.syncNow} />
             </View>
+            <Text style={[type.caption, styles.sub]} accessibilityLiveRegion="polite">
+              {backupLine}
+            </Text>
             <View style={styles.two}>
               <PillButton
                 variant="ghost"
