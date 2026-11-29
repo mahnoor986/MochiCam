@@ -39,8 +39,10 @@ export default function Settings() {
       ? 'cloud backup is off in this build'
       : s.state === 'syncing'
         ? `saving to your account… ${s.pending} to go`
-        : s.state === 'error'
-          ? "can't reach your account right now, i'll keep trying"
+        : s.state === 'error' && s.reason === 'limit'
+          ? 'your account is full, delete some photos to make room for new ones'
+          : s.state === 'error'
+            ? "can't reach your account right now, i'll keep trying"
           : s.pending > 0
             ? `${s.pending} waiting to be saved`
             : 'all your photos are safely saved ✓';

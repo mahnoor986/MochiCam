@@ -35,6 +35,8 @@ export type SyncStatus = {
   /** photos still waiting to be sent */
   pending: number;
   message?: string;
+  /** why it stopped, when that needs a clear message for the person */
+  reason?: 'limit';
 };
 
 export type SyncContext = {
@@ -65,10 +67,22 @@ function blobToDataUri(blob: Blob): Promise<string> {
   });
 }
 
+/** the account has reached its storage limit (the database refuses new uploads) */
+class StorageFull extends Error {
+  constructor() {
+    super('storage full');
+    this.name = 'StorageFull';
+  }
+}
+
 async function upload(path: string, uri: string) {
   const blob = await toBlob(uri);
   const { error } = await bucket().upload(path, blob, { upsert: true, contentType: blob.type || 'image/jpeg' });
-  if (error) throw error;
+  if (error) {
+    // the "stop uploads at the limit" rule shows up as a row level security refusal (403)
+    if (/row-level security/i.test(error.message) || (error as { statusCode?: string }).statusCode === '403') throw new StorageFull();
+    throw error;
+  }
 }
 
 async function download(path: string): Promise<string> {
@@ -208,8 +222,13 @@ export async function syncOnce(ctx: SyncContext): Promise<void> {
   } catch (e) {
     ctx.saveState(state); // keep whatever got done before the problem
     const message = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : 'sync failed';
-    console.warn('[mochicam] cloud sync problem', e);
-    ctx.onStatus({ state: 'error', pending: countPending(ctx.getGallery(), state), message });
+    if (!(e instanceof StorageFull)) console.warn('[mochicam] cloud sync problem', e);
+    ctx.onStatus({
+      state: 'error',
+      pending: countPending(ctx.getGallery(), state),
+      message,
+      ...(e instanceof StorageFull ? { reason: 'limit' as const } : {}),
+    });
   }
 }
 

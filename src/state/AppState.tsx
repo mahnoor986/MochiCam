@@ -82,11 +82,11 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const busy = useRef(false);
   const rerun = useRef(false);
-  const statusRef = useRef(sync);
+  // the newest sync status, set the moment it's reported (state would lag a render behind)
+  const statusRef = useRef<SyncStatus>(sync);
   useEffect(() => {
     uidRef.current = uid;
     galleryRef.current = data.gallery;
-    statusRef.current = sync;
   });
 
   // load this account's data whenever the signed-in person changes
@@ -239,7 +239,10 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
             gallery: [...items, ...d.gallery.filter((g) => !items.some((i) => i.id === g.id))].sort(newestFirst),
           })),
         replacePulled: (item) => setData((d) => ({ ...d, gallery: d.gallery.map((g) => (g.id === item.id ? item : g)) })),
-        onStatus: setSync,
+        onStatus: (s) => {
+          statusRef.current = s;
+          setSync(s);
+        },
       });
     } finally {
       busy.current = false;
@@ -247,7 +250,9 @@ export function AppStateProvider({ user, defaultName = '', children }: Props) {
         rerun.current = false;
         scheduleSync(500);
       } else if (statusRef.current.state === 'error') {
-        scheduleSync(30_000); // try again in a bit (offline, or the cloud was busy)
+        // try again in a bit (offline, or the cloud was busy), unless the account is simply full: that only changes
+        // when photos are deleted, which triggers a new sync by itself
+        if (statusRef.current.reason !== 'limit') scheduleSync(30_000);
       } else if (syncRef.current.pendingDeletes.length) {
         scheduleSync(DELETE_DELAY_MS + 500); // deletes wait a few seconds so undo works
       }

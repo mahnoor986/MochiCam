@@ -12,7 +12,7 @@ import { color, radius, type } from '@/theme';
 type Props = { gallery: GalleryItem[]; onDownload?: () => void };
 
 export function StorageMochi({ gallery, onDownload }: Props) {
-  const { bytes, pct } = useTummy(gallery);
+  const { bytes, cap, pct, cloud } = useTummy(gallery);
   const nearlyFull = pct >= 0.7;
   return (
     <Card style={styles.card}>
@@ -29,7 +29,7 @@ export function StorageMochi({ gallery, onDownload }: Props) {
         <View style={[styles.fill, { width: `${Math.max(3, pct * 100)}%` }, pct >= 0.9 && styles.fillFull]} />
       </View>
       <Text style={[type.micro, styles.sub]}>
-        {mb(bytes)} MB of photos · {Math.round(pct * 100)}% full
+        {cloud ? `${mb(bytes)} MB of your ${mb(cap)} MB used` : `${mb(bytes)} MB of photos`} · {Math.round(pct * 100)}% full
       </Text>
       {nearlyFull && onDownload && (
         <PillButton variant="secondary" label="download a backup" onPress={onDownload} style={styles.btn} />
